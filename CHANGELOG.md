@@ -8,9 +8,9 @@ evidence that motivated it.
 - verify reviews several PRs in one run: it skips a PR whose record names the current head commit
   (the record now has a `Reviewed commit:` line), gives the reviewer the findings dismissed before,
   and posts each record when its own review ends.
-- verify adds an `isv-reviewing` label while a review runs. On someone else's PR the human is asked
-  once per run.
-- verify compares red CI with the base branch's latest run, and reports skipped steps as not run.
+- verify adds an `isv-reviewing` label while a review runs. On someone else's PR it needs the
+  human's yes, asked once in a run over several PRs.
+- verify compares red CI with the base branch's latest completed run, and reports skipped steps as not run.
 - Evidence: in a pilot check of six open PRs, one had already been reviewed at its current commit
   and a dismissed NIT came back; one was merged 58 seconds after its findings were posted; two had
   red CI that matched the base branch only after a manual comparison.

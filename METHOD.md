@@ -101,7 +101,8 @@ briefing, RETHINK the open finding and the approach question, and both add a `ne
 so the human can list everything waiting on them; MERGE leaves no label. A PR merged before its
 review returned still gets its record.
 
-While a review runs the PR carries an `isv-reviewing` label; it informs, it does not block a merge.
+While a review runs the PR carries an `isv-reviewing` label (on someone else's PR only when the
+human agrees); it informs, it does not block a merge.
 The record names the commit it covers, so a review of several PRs skips those already reviewed at
 their current commit. CI failures the base branch also has are PRE-EXISTING.
 

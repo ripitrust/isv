@@ -41,7 +41,7 @@ design (frame first). [METHOD.md § Tiers](METHOD.md#tiers) says which is which.
 |---|---|
 | `isv:frame` | Re-teaches the current system, asks you only the real decisions (one card at a time), proposes the design, and writes one short brief with executable acceptance checks |
 | `isv:slice` | Cuts the brief into vertical slices, builds each as one small tested PR, and closes the change |
-| `isv:verify` | Reviews one PR with a fresh-context reviewer (another model family on risk paths), at most 3 rounds, and records the verdict on the PR |
+| `isv:verify` | Reviews one or more PRs, each with a fresh-context reviewer (another model family on risk paths), at most 3 rounds, and records the verdict on the PR |
 | `isv:explain` | Explains any part of the system, a PR or a term in plain words, one level deeper each time |
 
 ## Quickstart
