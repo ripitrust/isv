@@ -64,7 +64,7 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("the base branch's latest completed run of the same workflow", self.text)
         self.assertIn("did not run", self.text)
         # A fix pushed during the review can turn CI red after step 1 looked.
-        self.assertIn("check that commit's CI as in step 1", self.text)
+        self.assertIn("check the head's CI as in step 1", self.text)
 
 
 if __name__ == "__main__":

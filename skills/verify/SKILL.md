@@ -65,7 +65,8 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    premise twice").
 
 5. **Before the verdict**, look at the PR's head again: review any new commit no reviewer has read,
-   unless it is a fix step 4 exempts, and check that commit's CI as in step 1.
+   unless it is a fix step 4 exempts. Then check the head's CI as in step 1, even when you already
+   checked an earlier commit.
 
    **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
    RETHINK):

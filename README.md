@@ -97,7 +97,7 @@ Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<t
   must fail on a wrong implementation. You approve it once, and the slice list once.
 - **A record comment for each review**, starting `isv verdict: <VERDICT>`, naming the commit it
   covers and listing every finding and how it was handled. While a review runs the PR carries an
-  `isv-reviewing` label (on someone else's PR only if you agree). PRs waiting on you carry a `needs-human` label:
+  `isv-reviewing` label. On someone else's PR, both only if you agree. PRs waiting on you carry a `needs-human` label:
 
   ```bash
   gh search prs --state open --label needs-human --author @me
