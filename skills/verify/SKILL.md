@@ -11,9 +11,9 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
 1. **Gather:** the diff against the base, the PR body, the linked issue and brief (acceptance checks),
    the check output, `isv check risk --base <base>`, the head SHA, and the findings dismissed in
-   earlier `isv verdict:` records on the PR, for the reviewer. Count only records from the human's
-   own account (`viewerDidAuthor` true in `gh pr view <n> --json comments`): anyone can post a
-   comment.
+   earlier `isv verdict:` records on the PR, for the reviewer. Count only records from the
+   account you post them with (`viewerDidAuthor` true in `gh pr view <n> --json comments`): anyone
+   can post a comment.
 
    When CI is red, compare its failures with the base branch's latest completed run of the same
    workflow: a failure the base also has is PRE-EXISTING, one only the PR has is a finding. Without
@@ -64,7 +64,10 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    premise an earlier fix already relied on, stop for the premise before another fix (slice's "Same
    premise twice").
 
-5. **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
+5. **Before the verdict**, look at the PR's head again: review any new commit no reviewer has read,
+   unless it is a fix step 4 exempts, and check that commit's CI as in step 1.
+
+   **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
    RETHINK):
    - **MERGE**: no open IMPORTANT finding and no risk path touched → merge per the repository's rules.
    - **NEEDS-HUMAN**: a risk path is touched → write a briefing of at most 15 lines: what changes for
@@ -78,9 +81,7 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 6. **Record it on the PR**, where the human looks, and tell the human the verdict in the
    conversation. Post one comment with `gh pr comment <n> --body-file <file>`. Its first line is
    `isv verdict: <VERDICT>`, followed by:
-   - `Reviewed commit: <full SHA>`, the last commit a reviewer read, or a later one when every
-     commit after it is a fix that step 4 exempts from a new round. Review any other newer commit
-     before giving the verdict;
+   - `Reviewed commit: <full SHA>`, the head step 5 checked;
    - every finding from every round, one line each: round, reviewer, label, what it says with its
      file:line, and the response (fixed in <commit or PR>, or dismissed and why);
    - for NEEDS-HUMAN, the briefing; for RETHINK, the open finding and the approach question.
@@ -109,8 +110,8 @@ unless the human asks.
 
 1. **List** the open PRs the human means: `gh search prs --state open --owner <org> --limit 200`,
    narrowed to what they asked for.
-2. **Skip** a PR whose latest `isv verdict:` record names the current head commit, and report that
-   verdict (`headRefOid` in `gh pr view`; which records count: step 1).
+2. **Skip** a PR when an `isv verdict:` record names the current head commit (`headRefOid` in
+   `gh pr view`; which records count: step 1), and report the latest such verdict.
 3. **Ask once.** If any PR left is someone else's, ask the human once, before the first review:
    may you add isv's labels, and may you post the record? The answer covers this run.
 4. **Verify each one** with the steps above, each with its own reviewer, in parallel where you can.

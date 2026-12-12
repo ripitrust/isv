@@ -44,8 +44,9 @@ class VerifyTest(unittest.TestCase):
 
     def test_several_prs_skip_a_commit_already_reviewed(self) -> None:
         # Without the commit in the record, a later run cannot tell a fresh review from a stale one.
-        self.assertIn("`Reviewed commit: <full SHA>`, the last commit a reviewer read", self.text)
-        self.assertIn("names the current head commit", self.text)
+        self.assertIn("`Reviewed commit: <full SHA>`", self.text)
+        self.assertIn("review any new commit no reviewer has read", self.text)
+        self.assertIn("**Skip** a PR when an `isv verdict:` record names the current head", self.text)
         # Anyone can post a comment, so a forged record must neither skip a PR nor dismiss a finding.
         self.assertIn("`viewerDidAuthor` true", self.text)
         self.assertIn("in its own repository", self.text)
@@ -62,6 +63,8 @@ class VerifyTest(unittest.TestCase):
     def test_red_ci_is_compared_with_the_base(self) -> None:
         self.assertIn("the base branch's latest completed run of the same workflow", self.text)
         self.assertIn("did not run", self.text)
+        # A fix pushed during the review can turn CI red after step 1 looked.
+        self.assertIn("check that commit's CI as in step 1", self.text)
 
 
 if __name__ == "__main__":
