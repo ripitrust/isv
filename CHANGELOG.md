@@ -3,6 +3,18 @@
 Flow (METHOD.md, skills) and CLI share one version. Each entry says what changed and the
 evidence that motivated it.
 
+## 0.2.5 — 2026-12-12
+
+- verify reviews several PRs in one run: it skips a PR whose record names the current head commit
+  (the record now has a `Reviewed commit:` line), gives the reviewer the findings dismissed before,
+  and posts each record when its own review ends.
+- verify adds an `isv-reviewing` label while a review runs. On someone else's PR the human is asked
+  once per run.
+- verify compares red CI with the base branch's latest run, and reports skipped steps as not run.
+- Evidence: in a pilot check of six open PRs, one had already been reviewed at its current commit
+  and a dismissed NIT came back; one was merged 58 seconds after its findings were posted; two had
+  red CI that matched the base branch only after a manual comparison.
+
 ## 0.2.4 — 2026-11-11
 
 - Decision cards offer an **Explain** choice (a button where the tool shows choices, else the

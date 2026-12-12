@@ -36,5 +36,29 @@ class DecisionCardTest(unittest.TestCase):
         self.assertIn("stays open", text)
 
 
+class VerifyTest(unittest.TestCase):
+    def setUp(self) -> None:
+        raw = (SKILLS / "verify" / "SKILL.md").read_text(encoding="utf-8")
+        # Collapse line wraps, so re-wrapping the prose never breaks a check.
+        self.text = " ".join(raw.split())
+
+    def test_several_prs_skip_a_commit_already_reviewed(self) -> None:
+        # Without the commit in the record, a later run cannot tell a fresh review from a stale one.
+        self.assertIn("`Reviewed commit: <full head SHA>`", self.text)
+        self.assertIn("names the current head commit", self.text)
+        self.assertIn("`viewerDidAuthor`", self.text)
+        self.assertIn("findings dismissed in earlier `isv verdict:` records", self.text)
+        self.assertIn("as soon as its own review ends", self.text)
+
+    def test_a_running_review_is_labelled_and_the_label_removed(self) -> None:
+        self.assertIn("--add-label isv-reviewing", self.text)
+        self.assertIn("--remove-label isv-reviewing", self.text)
+        self.assertIn("ask the human once", self.text)
+
+    def test_red_ci_is_compared_with_the_base(self) -> None:
+        self.assertIn("the base branch's latest run of the same workflow", self.text)
+        self.assertIn("did not run", self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

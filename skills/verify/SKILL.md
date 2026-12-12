@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Independently review one pull request with a fresh-context reviewer — evidence-bound findings on two axes (does it meet the acceptance checks; is it as simple as it can be), a hard round cap, and a verdict of MERGE, NEEDS-HUMAN or RETHINK. Use at the end of every slice build, or on any pull request on request.
+description: Independently review one pull request with a fresh-context reviewer — evidence-bound findings on two axes (does it meet the acceptance checks; is it as simple as it can be), a hard round cap, and a verdict of MERGE, NEEDS-HUMAN or RETHINK. Use at the end of every slice build, or on any pull request, or several at once, on request.
 ---
 
 # verify — independent, bounded review
@@ -10,7 +10,22 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 ## Steps
 
 1. **Gather:** the diff against the base, the PR body, the linked issue and brief (acceptance checks),
-   the check output, and `isv check risk --base <base>`.
+   the check output, `isv check risk --base <base>`, and the findings dismissed in earlier
+   `isv verdict:` records on the PR, for the reviewer. When CI is red, compare its failures with
+   the base branch's latest run of the same workflow: a failure the base also has is PRE-EXISTING,
+   one only the PR has is a finding. Without a base run to compare, say so and call none of them
+   pre-existing. Report any step CI skipped after a failure (a typecheck, a build) as a check that
+   did not run.
+
+   Then show on the PR that a review is running, so nobody merges it unread:
+
+   ```
+   gh label create isv-reviewing --color FBCA04 --force
+   gh pr edit <n> --add-label isv-reviewing
+   ```
+
+   Remove it when the review ends, with or without a verdict:
+   `gh pr edit <n> --remove-label isv-reviewing`.
 
 2. **Review with fresh context.** A reviewer that did not write the code: a subagent with no
    conversation history. When the PR touches a risk path, use a **different model family** instead:
@@ -59,6 +74,7 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 6. **Record it on the PR**, where the human looks, and tell the human the verdict in the
    conversation. Post one comment with `gh pr comment <n> --body-file <file>`. Its first line is
    `isv verdict: <VERDICT>`, followed by:
+   - `Reviewed commit: <full head SHA>`, the PR's head when you give the verdict;
    - every finding from every round, one line each: round, reviewer, label, what it says with its
      file:line, and the response (fixed in <commit or PR>, or dismissed and why);
    - for NEEDS-HUMAN, the briefing; for RETHINK, the open finding and the approach question.
@@ -82,3 +98,20 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
 On someone else's pull request: run the same review, do not merge, and do not label or comment
 unless the human asks.
+
+## Several pull requests at once
+
+1. **List** the open PRs the human means: `gh search prs --state open --owner <org>`, narrowed to
+   what they asked for.
+2. **Skip** a PR whose latest `isv verdict:` record names the current head commit, and report that
+   verdict. Compare `headRefOid` with the record in `gh pr view <n> --json headRefOid,comments`, and
+   count only records with `viewerDidAuthor` true: anyone can post a comment. Review a PR whose
+   record names another commit or none.
+3. **Ask once.** If any PR left is someone else's, ask the human once, before the first review:
+   may you add the `isv-reviewing` label, and may you post the record? The answer covers this run.
+4. **Verify each one** with the steps above, each with its own reviewer, in parallel where you can.
+   Post each record as soon as its own review ends, not when all of them have. Log from that PR's
+   repository, under its change id when it has one, else without `--change`; skip logging where
+   there is no `.isv/`.
+5. **Finish with one table:** PR, verdict, open findings, and who acts next. Give the merge order
+   when one PR needs another first, such as the one that fixes the CI the others fail on.
