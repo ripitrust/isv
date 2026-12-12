@@ -1,6 +1,6 @@
 # ISV — Intent → Slice → Verify
 
-Version 0.2.4. A development flow for one human working with coding agents. It aims for
+Version 0.2.5. A development flow for one human working with coding agents. It aims for
 code that is correct, small and understood by the person who owns it, with as few human
 interruptions as that allows.
 
@@ -100,6 +100,11 @@ asked): each finding from each round, how it was handled, and the verdict. NEEDS
 briefing, RETHINK the open finding and the approach question, and both add a `needs-human` label,
 so the human can list everything waiting on them; MERGE leaves no label. A PR merged before its
 review returned still gets its record.
+
+While a review runs the PR carries an `isv-reviewing` label (on someone else's PR only when the
+human agrees); it informs, it does not block a merge.
+The record names the commit it covers, so a review of several PRs skips those already reviewed at
+their current commit. CI failures the base branch also has are PRE-EXISTING.
 
 ## Stop the line
 

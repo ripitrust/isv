@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Independently review one pull request with a fresh-context reviewer — evidence-bound findings on two axes (does it meet the acceptance checks; is it as simple as it can be), a hard round cap, and a verdict of MERGE, NEEDS-HUMAN or RETHINK. Use at the end of every slice build, or on any pull request on request.
+description: Independently review one pull request with a fresh-context reviewer — evidence-bound findings on two axes (does it meet the acceptance checks; is it as simple as it can be), a hard round cap, and a verdict of MERGE, NEEDS-HUMAN or RETHINK. Use at the end of every slice build, or on any pull request, or several at once, on request.
 ---
 
 # verify — independent, bounded review
@@ -10,7 +10,26 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 ## Steps
 
 1. **Gather:** the diff against the base, the PR body, the linked issue and brief (acceptance checks),
-   the check output, and `isv check risk --base <base>`.
+   the check output, `isv check risk --base <base>`, the head SHA, and the findings dismissed in
+   earlier `isv verdict:` records on the PR, for the reviewer. Count only records from the
+   account you post them with (`viewerDidAuthor` true in `gh pr view <n> --json comments`): anyone
+   can post a comment.
+
+   When CI is red, compare its failures with the base branch's latest completed run of the same
+   workflow: a failure the base also has is PRE-EXISTING, one only the PR has is a finding. Without
+   a base run to compare, say so and call none of them pre-existing. Report any step CI skipped
+   after a failure (a typecheck, a build) as a check that did not run.
+
+   On your own PR, or with the human's yes on someone else's, show that a review is running, so
+   nobody merges it unread:
+
+   ```
+   gh label create isv-reviewing --color FBCA04 --force
+   gh pr edit <n> --add-label isv-reviewing
+   ```
+
+   Remove it after posting the record (step 6), or when you stop without one:
+   `gh pr edit <n> --remove-label isv-reviewing`.
 
 2. **Review with fresh context.** A reviewer that did not write the code: a subagent with no
    conversation history. When the PR touches a risk path, use a **different model family** instead:
@@ -45,7 +64,11 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    premise an earlier fix already relied on, stop for the premise before another fix (slice's "Same
    premise twice").
 
-5. **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
+5. **Before the verdict**, look at the PR's head again: review any new commit no reviewer has read,
+   unless it is a fix step 4 exempts. Then check the head's CI as in step 1, even when you already
+   checked an earlier commit.
+
+   **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
    RETHINK):
    - **MERGE**: no open IMPORTANT finding and no risk path touched → merge per the repository's rules.
    - **NEEDS-HUMAN**: a risk path is touched → write a briefing of at most 15 lines: what changes for
@@ -59,6 +82,7 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 6. **Record it on the PR**, where the human looks, and tell the human the verdict in the
    conversation. Post one comment with `gh pr comment <n> --body-file <file>`. Its first line is
    `isv verdict: <VERDICT>`, followed by:
+   - `Reviewed commit: <full SHA>`, the head step 5 checked;
    - every finding from every round, one line each: round, reviewer, label, what it says with its
      file:line, and the response (fixed in <commit or PR>, or dismissed and why);
    - for NEEDS-HUMAN, the briefing; for RETHINK, the open finding and the approach question.
@@ -82,3 +106,19 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
 On someone else's pull request: run the same review, do not merge, and do not label or comment
 unless the human asks.
+
+## Several pull requests at once
+
+1. **List** the open PRs the human means: `gh search prs --state open --owner <org> --limit 200`,
+   narrowed to what they asked for.
+2. **Skip** a PR when an `isv verdict:` record names the current head commit (`headRefOid` in
+   `gh pr view`; which records count: step 1), and report the latest such verdict.
+3. **Ask once.** If any PR left is someone else's, ask the human once, before the first review:
+   may you add isv's labels, and may you post the record? The answer covers this run.
+4. **Verify each one** with the steps above, each with its own reviewer, in parallel where you can.
+   Run every command from a checkout of that PR's head, in its own repository. Post each record as
+   soon as its own review ends. Log under the PR's change id when it has one, else without
+   `--change`; skip logging only where the repository's main checkout has no `.isv/` (a worktree
+   may lack it).
+5. **Finish with one table:** PR, verdict, open findings, and who acts next. Give the merge order
+   when one PR needs another first, such as the one that fixes the CI the others fail on.

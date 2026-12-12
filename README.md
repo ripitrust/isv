@@ -4,7 +4,7 @@ A small development flow for people who build software with coding agents (Claud
 It sizes the process to the change, puts your attention on real decisions and risky merges, keeps
 review bounded, and logs metadata so you can measure whether the flow helps.
 
-Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.2.4, beta**, used
+Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.2.5, beta**, used
 on real work in several repositories since 2026-10-26. [CHANGELOG.md](CHANGELOG.md) records what
 changed and the evidence for each change; [docs/decisions](docs/decisions) records the lasting
 design decisions.
@@ -41,7 +41,7 @@ design (frame first). [METHOD.md § Tiers](METHOD.md#tiers) says which is which.
 |---|---|
 | `isv:frame` | Re-teaches the current system, asks you only the real decisions (one card at a time), proposes the design, and writes one short brief with executable acceptance checks |
 | `isv:slice` | Cuts the brief into vertical slices, builds each as one small tested PR, and closes the change |
-| `isv:verify` | Reviews one PR with a fresh-context reviewer (another model family on risk paths), at most 3 rounds, and records the verdict on the PR |
+| `isv:verify` | Reviews one or more PRs, each with a fresh-context reviewer (another model family on risk paths), at most 3 rounds, and records the verdict on the PR |
 | `isv:explain` | Explains any part of the system, a PR or a term in plain words, one level deeper each time |
 
 ## Quickstart
@@ -79,6 +79,7 @@ if you have one, a **reviewer from another model family** (see [Reviewers](#revi
 | Build one change inside the existing design | `/isv:slice build <issue>` |
 | Fix something small | ask for it as usual, then `/isv:verify <PR>` |
 | Review any PR | `/isv:verify <PR>` |
+| Review several open PRs | `/isv:verify` and say which, for example "today's open PRs" |
 | Understand something | `/isv:explain <thing>` |
 
 Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<tool>/<model>`.
@@ -94,8 +95,9 @@ Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<t
   the problem, the design, rejected alternatives, your decisions, a surface budget (every new table,
   flag, RPC or dependency, and why an existing one can't do the job), and acceptance checks that
   must fail on a wrong implementation. You approve it once, and the slice list once.
-- **One record comment per PR**, starting `isv verdict: <VERDICT>`, listing every review finding and
-  how it was handled. PRs waiting on you carry a `needs-human` label:
+- **A record comment for each review**, starting `isv verdict: <VERDICT>`, naming the commit it
+  covers and listing every finding and how it was handled. While a review runs the PR carries an
+  `isv-reviewing` label. On someone else's PR, both only if you agree. PRs waiting on you carry a `needs-human` label:
 
   ```bash
   gh search prs --state open --label needs-human --author @me
