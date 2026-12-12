@@ -1,6 +1,6 @@
 [project]
 name = "isv"
-version = "0.2.5"
+version = "0.3.0"
 description = "Intent → Slice → Verify: a lean, tool-agnostic flow for agent-assisted software development"
 readme = "README.md"
 license = "MIT"
