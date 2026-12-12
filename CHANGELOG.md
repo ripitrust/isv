@@ -3,7 +3,7 @@
 Flow (METHOD.md, skills) and CLI share one version. Each entry says what changed and the
 evidence that motivated it.
 
-## 0.2.5 — 2026-12-12
+## 0.3.0 — 2026-12-12
 
 - verify reviews several PRs in one run: it skips a PR whose record names the current head commit
   (the record now has a `Reviewed commit:` line), gives the reviewer the findings dismissed before,
