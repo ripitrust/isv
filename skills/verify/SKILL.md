@@ -118,6 +118,7 @@ unless the human asks.
 4. **Verify each one** with the steps above, each with its own reviewer, in parallel where you can.
    Run every command from a checkout of that PR's head, in its own repository. Post each record as
    soon as its own review ends. Log under the PR's change id when it has one, else without
-   `--change`; skip logging where there is no `.isv/`.
+   `--change`; skip logging only where the repository's main checkout has no `.isv/` (a worktree
+   may lack it).
 5. **Finish with one table:** PR, verdict, open findings, and who acts next. Give the merge order
    when one PR needs another first, such as the one that fixes the CI the others fail on.

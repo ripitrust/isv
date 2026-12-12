@@ -52,6 +52,8 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("in its own repository", self.text)
         self.assertIn("findings dismissed in earlier `isv verdict:` records", self.text)
         self.assertIn("as soon as its own review ends", self.text)
+        # A local-only `.isv/` is absent from worktrees, where reviews run.
+        self.assertIn("main checkout has no `.isv/`", self.text)
 
     def test_a_running_review_is_labelled_and_the_label_removed(self) -> None:
         self.assertIn("--add-label isv-reviewing", self.text)
