@@ -64,9 +64,32 @@ class VerifyTest(unittest.TestCase):
 
     def test_red_ci_is_compared_with_the_base(self) -> None:
         self.assertIn("the base branch's latest completed run of the same workflow", self.text)
-        self.assertIn("did not run", self.text)
+        self.assertIn("as a check that did not run", self.text)
         # A fix pushed during the review can turn CI red after step 1 looked.
         self.assertIn("check the head's CI as in step 1", self.text)
+
+    def test_the_reviewer_looks_at_tests_ci_did_not_run(self) -> None:
+        # CI is green on a broken test it skipped, or ran in a separate shard.
+        self.assertIn("the tests the head's CI skipped or ran in separate shards", self.text)
+        self.assertIn("Which tests outside the diff does this change break", self.text)
+
+    def test_what_nobody_could_check_reaches_the_verdict(self) -> None:
+        self.assertIn("End with one line `Not verified:`", self.text)
+        # A later round reviews only the new diff, so its `none` must not erase an earlier gap.
+        self.assertIn("Settle what you can of every round's `Not verified:` line", self.text)
+        self.assertIn("what is left, and any check that did not run, goes in the verdict", self.text)
+
+    def test_the_first_line_says_where_to_look(self) -> None:
+        headline = "`isv verdict: <VERDICT> · Look first: <…> · Not verified: <…>`"
+        self.assertIn("Its first line is " + headline, self.text)
+        early = "`isv verdict: none (merged before the review returned) · Look first: <…> · Not verified: <…>`"
+        self.assertIn("with first line " + early, self.text)
+        self.assertIn("tell the human that same line in the conversation", self.text)
+        self.assertIn("PR, verdict, look first, not verified, open findings", self.text)
+
+    def test_the_other_service_is_read_or_reported(self) -> None:
+        self.assertIn("give the reviewer that service's code too", self.text)
+        self.assertIn("that side goes in `Not verified:`", self.text)
 
 
 if __name__ == "__main__":
