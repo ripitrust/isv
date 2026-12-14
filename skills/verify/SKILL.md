@@ -113,9 +113,9 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    `isv verdict: none (merged before the review returned) · Look first: <…> · Not verified: <…>`, and
    `isv log override step=verify by=human reason=…`.
 
-   Once the record is posted, check that the head is still the commit it names; if not, go back to
-   step 5. Then mark your own PR ready on MERGE and NEEDS-HUMAN: `gh pr ready <n>`. On RETHINK leave
-   it a draft: the approach is still open.
+   Once the record is posted, mark your own PR ready on MERGE and NEEDS-HUMAN: `gh pr ready <n>`. Then
+   check that the head is still the commit the record names; if not, make it a draft again and go back
+   to step 5. On RETHINK leave it a draft: the approach is still open.
 
    NEEDS-HUMAN and RETHINK both wait on the human, so both get the same label:
 
