@@ -41,7 +41,6 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
    `isv check pr-body --body-file <file>` and `isv check surface --base <base> --body-file <file>`.
    New surface beyond the brief's budget is a stop-the-line, not a footnote.
 6. **Open the PR as a draft** (`gh pr create --draft`), linked to the issue, then run `verify` on it.
-   `verify` marks it ready.
 7. **Continue** with the next unblocked slice without asking, unless a stop-the-line fires. When none
    is left, run `close` once the last PR has merged.
 

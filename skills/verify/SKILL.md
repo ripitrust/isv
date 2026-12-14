@@ -77,14 +77,16 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 5. **Before the verdict**, look at the PR's head again: review any new commit no reviewer has read,
    unless it is a fix step 4 exempts. Then check the head's CI as in step 1, even when you already
    checked an earlier commit. CI may skip tests on a draft: start the full run on the head yourself
-   (`gh workflow run <workflow> --ref <branch>`), or report those tests as not run.
+   (`gh workflow run <workflow> --ref <branch>`) and wait for its result, or report those tests as
+   not run.
    Settle what you can of every round's `Not verified:` line (run the test, read the other service);
    what is left, and any check that did not run, goes in the verdict.
 
    **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
    RETHINK):
    - **MERGE**: no open IMPORTANT finding and no risk path touched → once step 6 has posted the
-     record and marked the PR ready, merge per the repository's rules.
+     record and marked the PR ready, merge per the repository's rules,
+     with `--match-head-commit <SHA>` so a later commit is not merged unread.
    - **NEEDS-HUMAN**: a risk path is touched → write a briefing of at most 15 lines: what changes for
      users, money, data or security, in plain words; a before/after table; what merging triggers (a
      deploy, a migration); the checks that ran and any that did not; how to roll back. The human
@@ -111,8 +113,9 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    `isv verdict: none (merged before the review returned) · Look first: <…> · Not verified: <…>`, and
    `isv log override step=verify by=human reason=…`.
 
-   Once the record is posted, mark your own PR ready on MERGE and NEEDS-HUMAN: `gh pr ready <n>`. On
-   RETHINK leave it a draft: the approach is still open.
+   Once the record is posted, check that the head is still the commit it names; if not, go back to
+   step 5. Then mark your own PR ready on MERGE and NEEDS-HUMAN: `gh pr ready <n>`. On RETHINK leave
+   it a draft: the approach is still open.
 
    NEEDS-HUMAN and RETHINK both wait on the human, so both get the same label:
 
@@ -135,8 +138,9 @@ unless the human asks.
    narrowed to what they asked for.
 2. **Skip** a PR when an `isv verdict:` record names the current head commit (`headRefOid` in
    `gh pr view`; which records count: step 1), and report the latest such verdict.
-3. **Ask once.** If any PR left is someone else's, ask the human once, before the first review:
-   may you add isv's labels, and may you post the record? The answer covers this run.
+3. **Ask once.** Turn your own PRs into drafts (step 1) before you ask. If any PR left is
+   someone else's, ask the human once, before the first review: may you add isv's labels, and may you
+   post the record? The answer covers this run.
 4. **Verify each one** with the steps above, each with its own reviewer, in parallel where you can.
    Run every command from a checkout of that PR's head, in its own repository. Post each record as
    soon as its own review ends. Log under the PR's change id when it has one, else without
