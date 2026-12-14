@@ -77,13 +77,13 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("End with one line `Not verified:`", self.text)
         # A later round reviews only the new diff, so its `none` must not erase an earlier gap.
         self.assertIn("Settle what you can of every round's `Not verified:` line", self.text)
-        self.assertIn("any check that did not run, goes in the verdict", self.text)
+        self.assertIn("what is left, and any check that did not run, goes in the verdict", self.text)
 
     def test_the_first_line_says_where_to_look(self) -> None:
         headline = "`isv verdict: <VERDICT> · Look first: <…> · Not verified: <…>`"
         self.assertIn("Its first line is " + headline, self.text)
         early = "`isv verdict: none (merged before the review returned) · Look first: <…> · Not verified: <…>`"
-        self.assertIn(early, self.text)
+        self.assertIn("with first line " + early, self.text)
         self.assertIn("tell the human that same line in the conversation", self.text)
         self.assertIn("PR, verdict, look first, not verified, open findings", self.text)
 
