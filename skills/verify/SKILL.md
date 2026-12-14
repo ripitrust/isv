@@ -54,7 +54,7 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    > evidence, no finding. Label each IMPORTANT (breaks behaviour, data, money, security or the spec),
    > NIT (at most `review.max_nits`, then just a count), or PRE-EXISTING (not introduced here). Do not
    > ask for new mechanisms, abstractions or configuration beyond what the acceptance checks require.
-   > Do not repeat findings already dismissed. An empty review is a valid answer.
+   > Do not repeat findings already dismissed. Zero findings is a valid answer.
    > End with one line `Not verified:` naming what this material cannot settle, or `none`.
 
    `isv log review.round pr=<n> round=<r> reviewer=<tool/model> important=<n> nit=<n> pre_existing=<n> removal=<n>`.
@@ -73,7 +73,7 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
 5. **Before the verdict**, look at the PR's head again: review any new commit no reviewer has read,
    unless it is a fix step 4 exempts. Then check the head's CI as in step 1, even when you already
-   checked an earlier commit. Settle what you can of the reviewer's `Not verified:` line (run the
+   checked an earlier commit. Settle what you can of every round's `Not verified:` line (run the
    test, read the other service); what is left, and any check that did not run, goes in the verdict.
 
    **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
@@ -102,7 +102,7 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
    If the PR merged before the review returned, fix what holds in a follow-up PR, then still post
    the record, naming that PR, with first line
-   `isv verdict: none (merged before the review returned)`, and
+   `isv verdict: none (merged before the review returned) · Look first: <…> · Not verified: <…>`, and
    `isv log override step=verify by=human reason=…`.
 
    NEEDS-HUMAN and RETHINK both wait on the human, so both get the same label:
