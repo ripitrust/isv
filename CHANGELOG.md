@@ -3,6 +3,15 @@
 Flow (METHOD.md, skills) and CLI share one version. Each entry says what changed and the
 evidence that motivated it.
 
+## 0.3.2 — 2026-12-14
+
+- slice opens the PR as a draft, and verify keeps the agent's own PR a draft until its review record
+  is posted. MERGE and NEEDS-HUMAN then mark it ready; RETHINK leaves it a draft.
+- verify starts the tests that CI skips on a draft before the verdict, or reports them as not run.
+- Evidence: seven pilot PRs were logged as merged before their review returned, six of them before
+  the human asked one agent for drafts and one after. One pilot repository's CI skips the full test
+  suite on drafts.
+
 ## 0.3.1 — 2026-12-14
 
 - verify's record starts with the verdict, where to look first and what was not verified. The

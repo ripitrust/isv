@@ -91,6 +91,30 @@ class VerifyTest(unittest.TestCase):
         self.assertIn("give the reviewer that service's code too", self.text)
         self.assertIn("that side goes in `Not verified:`", self.text)
 
+    def test_an_own_pr_is_a_draft_until_its_record_is_posted(self) -> None:
+        # The label only informs; GitHub refuses to merge a draft.
+        slice_text = " ".join((SKILLS / "slice" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("**Open the PR as a draft** (`gh pr create --draft`)", slice_text)
+        self.assertIn("Keep your own PR a draft until its record is posted", self.text)
+        self.assertIn("`gh pr ready <n> --undo`", self.text)
+        self.assertIn("Never change the draft state of someone else's PR", self.text)
+        # Waiting for the human's answer must not leave an unread PR mergeable.
+        self.assertIn("Turn your own PRs into drafts (step 1) before you ask", self.text)
+
+    def test_ci_that_skips_drafts_is_run_before_the_verdict(self) -> None:
+        self.assertIn("CI may skip tests on a draft: start the full run on the head yourself", self.text)
+        # Starting the run is not enough: it can fail after the verdict.
+        self.assertIn("and wait for its result, or report those tests as not run", self.text)
+
+    def test_the_verdict_decides_whether_the_pr_leaves_draft(self) -> None:
+        self.assertIn("Once the record is posted, mark your own PR ready on MERGE and NEEDS-HUMAN", self.text)
+        # Checked after, not before: a commit can land just before the PR turns ready.
+        self.assertIn("`gh pr ready <n>`. Then check that the head is still the commit the record names", self.text)
+        self.assertIn("if not, make it a draft again and go back to step 5", self.text)
+        self.assertIn("`--match-head-commit <SHA>`", self.text)
+        self.assertIn("On RETHINK leave it a draft", self.text)
+        self.assertIn("once step 6 has posted the record and marked the PR ready, merge", self.text)
+
 
 if __name__ == "__main__":
     unittest.main()

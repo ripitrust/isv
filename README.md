@@ -4,7 +4,7 @@ A small development flow for people who build software with coding agents (Claud
 It sizes the process to the change, puts your attention on real decisions and risky merges, keeps
 review bounded, and logs metadata so you can measure whether the flow helps.
 
-Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.3.1, beta**, used
+Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.3.2, beta**, used
 on real work in several repositories since 2026-10-26. [CHANGELOG.md](CHANGELOG.md) records what
 changed and the evidence for each change; [docs/decisions](docs/decisions) records the lasting
 design decisions.
@@ -104,6 +104,8 @@ Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<t
   ```bash
   gh search prs --state open --label needs-human --author @me
   ```
+
+The agent's PRs stay drafts until that record is posted, so a ready PR is one you can act on.
 
 The verdict is MERGE (nothing important open, no risk path: merge per the repository's rules),
 NEEDS-HUMAN (a risk path is touched: you approve the merge) or RETHINK (the round cap was hit with
