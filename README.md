@@ -4,7 +4,7 @@ A small development flow for people who build software with coding agents (Claud
 It sizes the process to the change, puts your attention on real decisions and risky merges, keeps
 review bounded, and logs metadata so you can measure whether the flow helps.
 
-Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.3.0, beta**, used
+Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.3.1, beta**, used
 on real work in several repositories since 2026-10-26. [CHANGELOG.md](CHANGELOG.md) records what
 changed and the evidence for each change; [docs/decisions](docs/decisions) records the lasting
 design decisions.
@@ -95,9 +95,11 @@ Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<t
   the problem, the design, rejected alternatives, your decisions, a surface budget (every new table,
   flag, RPC or dependency, and why an existing one can't do the job), and acceptance checks that
   must fail on a wrong implementation. You approve it once, and the slice list once.
-- **A record comment for each review**, starting `isv verdict: <VERDICT>`, naming the commit it
-  covers and listing every finding and how it was handled. While a review runs the PR carries an
-  `isv-reviewing` label. On someone else's PR, both only if you agree. PRs waiting on you carry a `needs-human` label:
+- **A record comment for each review**. Its first line gives the verdict, where to look first and
+  what was not verified: `isv verdict: MERGE · Look first: nothing · Not verified: none`. Below it are
+  the commit it covers and every finding and how it was handled. While a review runs the PR carries
+  an `isv-reviewing` label. On someone else's PR, both only if you agree. PRs waiting on you carry a
+  `needs-human` label:
 
   ```bash
   gh search prs --state open --label needs-human --author @me

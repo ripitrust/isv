@@ -68,6 +68,25 @@ class VerifyTest(unittest.TestCase):
         # A fix pushed during the review can turn CI red after step 1 looked.
         self.assertIn("check the head's CI as in step 1", self.text)
 
+    def test_the_reviewer_looks_at_tests_ci_did_not_run(self) -> None:
+        # CI is green on a broken test it skipped, or ran in a separate shard.
+        self.assertIn("the tests the head's CI skipped or ran in separate shards", self.text)
+        self.assertIn("Which tests outside the diff does this change break", self.text)
+
+    def test_what_nobody_could_check_reaches_the_verdict(self) -> None:
+        self.assertIn("End with one line `Not verified:`", self.text)
+        self.assertIn("Settle what you can of the reviewer's `Not verified:` line", self.text)
+
+    def test_the_first_line_says_where_to_look(self) -> None:
+        headline = "`isv verdict: <VERDICT> · Look first: <…> · Not verified: <…>`"
+        self.assertIn(headline, self.text)
+        self.assertIn("tell the human that same line in the conversation", self.text)
+        self.assertIn("PR, verdict, look first, not verified, open findings", self.text)
+
+    def test_the_other_service_is_read_or_reported(self) -> None:
+        self.assertIn("give the reviewer that service's code too", self.text)
+        self.assertIn("that side goes in `Not verified:`", self.text)
+
 
 if __name__ == "__main__":
     unittest.main()

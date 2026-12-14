@@ -20,6 +20,11 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    a base run to compare, say so and call none of them pre-existing. Report any step CI skipped
    after a failure (a typecheck, a build) as a check that did not run.
 
+   Also gather the tests the head's CI skipped or ran in separate shards (a docs-only skip, browser
+   tests with no job): green CI says nothing about those. When the change relies on how another
+   service behaves, give the reviewer that service's code too, if this machine has it: the path of a
+   checkout at the version it will run against. Without it, that side goes in `Not verified:`.
+
    On your own PR, or with the human's yes on someone else's, show that a review is running, so
    nobody merges it unread:
 
@@ -43,12 +48,14 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
    > Review this pull request on two axes. SPEC: is every acceptance check met; is anything partial
    > (including the docs of a public API or contract it changes), wrong, or beyond scope?
+   > Which tests outside the diff does this change break, above all those CI did not run together?
    > SIMPLICITY: what could be removed, what duplicates an existing mechanism
    > (name it), what need not exist? Every finding needs a file:line or a concrete failing case — no
    > evidence, no finding. Label each IMPORTANT (breaks behaviour, data, money, security or the spec),
    > NIT (at most `review.max_nits`, then just a count), or PRE-EXISTING (not introduced here). Do not
    > ask for new mechanisms, abstractions or configuration beyond what the acceptance checks require.
    > Do not repeat findings already dismissed. An empty review is a valid answer.
+   > End with one line `Not verified:` naming what this material cannot settle, or `none`.
 
    `isv log review.round pr=<n> round=<r> reviewer=<tool/model> important=<n> nit=<n> pre_existing=<n> removal=<n>`.
 
@@ -66,7 +73,8 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
 
 5. **Before the verdict**, look at the PR's head again: review any new commit no reviewer has read,
    unless it is a fix step 4 exempts. Then check the head's CI as in step 1, even when you already
-   checked an earlier commit.
+   checked an earlier commit. Settle what you can of the reviewer's `Not verified:` line (run the
+   test, read the other service); what is left, and any check that did not run, goes in the verdict.
 
    **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
    RETHINK):
@@ -79,9 +87,14 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
      approach question to the human, naming the premise the failing fixes share
      (`isv log stop.line reason=cap`).
 
-6. **Record it on the PR**, where the human looks, and tell the human the verdict in the
-   conversation. Post one comment with `gh pr comment <n> --body-file <file>`. Its first line is
-   `isv verdict: <VERDICT>`, followed by:
+6. **Record it on the PR**, where the human looks: one comment, posted with
+   `gh pr comment <n> --body-file <file>`. Its first line is
+   `isv verdict: <VERDICT> · Look first: <…> · Not verified: <…>`, and tell the human that same line
+   in the conversation. Look first is the one place most worth the human's time: the open finding,
+   else the effect of merging that is hardest to undo, else `nothing`. Name the case, not the file
+   type: "a failed run shows as healthy", not "frontend change". Keep each part to one short clause,
+   the most important item first, with the rest below. Write `none` when nothing is left unverified.
+   Then:
    - `Reviewed commit: <full SHA>`, the head step 5 checked;
    - every finding from every round, one line each: round, reviewer, label, what it says with its
      file:line, and the response (fixed in <commit or PR>, or dismissed and why);
@@ -120,5 +133,6 @@ unless the human asks.
    soon as its own review ends. Log under the PR's change id when it has one, else without
    `--change`; skip logging only where the repository's main checkout has no `.isv/` (a worktree
    may lack it).
-5. **Finish with one table:** PR, verdict, open findings, and who acts next. Give the merge order
-   when one PR needs another first, such as the one that fixes the CI the others fail on.
+5. **Finish with one table:** PR, verdict, look first, not verified, open findings, and who acts
+   next. Give the merge order when one PR needs another first, such as the one that fixes the CI the
+   others fail on.

@@ -1,6 +1,6 @@
 # ISV — Intent → Slice → Verify
 
-Version 0.3.0. A development flow for one human working with coding agents. It aims for
+Version 0.3.1. A development flow for one human working with coding agents. It aims for
 code that is correct, small and understood by the person who owns it, with as few human
 interruptions as that allows.
 
@@ -103,6 +103,9 @@ review returned still gets its record.
 
 While a review runs the PR carries an `isv-reviewing` label (on someone else's PR only when the
 human agrees); it informs, it does not block a merge.
+The record's first line gives the verdict, where the human should look first, and what nobody could
+verify, such as another service's side of a contract. The reviewer is told which tests CI skipped or
+ran apart, since green CI says nothing about those.
 The record names the commit it covers, so a review of several PRs skips those already reviewed at
 their current commit. CI failures the base branch also has are PRE-EXISTING.
 
