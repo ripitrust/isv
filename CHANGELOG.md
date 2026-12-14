@@ -13,8 +13,9 @@ evidence that motivated it.
   it; otherwise that side is reported as not verified.
 - Evidence: 8 merged PRs with a known defect, each reviewed twice. The current prompt found the
   defect in 4 of 16 runs, a 20-question checklist in 8; all 4 extra finds came from the question
-  about other tests, on PRs whose CI was green. That question was written after reading the defects,
-  so new PRs must confirm it. For the two defects in another service's code, the reviews said only
+  about other tests, on PRs whose CI was green. With it added, the
+  prompt found the defect in 6 of 6 runs on those three PRs, up from 0 of 6. The question was
+  written after reading the defects, so new PRs must confirm it. For the two defects in another service's code, the reviews said only
   in their last line that they could not check that side. A 0–100 score was tried and dropped: it
   told defective PRs from others less well than PR size did.
 
