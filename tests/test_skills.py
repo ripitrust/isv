@@ -109,7 +109,7 @@ class VerifyTest(unittest.TestCase):
     def test_the_verdict_decides_whether_the_pr_leaves_draft(self) -> None:
         self.assertIn("Once the record is posted, mark your own PR ready on MERGE and NEEDS-HUMAN", self.text)
         # Checked after, not before: a commit can land just before the PR turns ready.
-        self.assertIn("Then check that the head is still the commit the record names", self.text)
+        self.assertIn("`gh pr ready <n>`. Then check that the head is still the commit the record names", self.text)
         self.assertIn("if not, make it a draft again and go back to step 5", self.text)
         self.assertIn("`--match-head-commit <SHA>`", self.text)
         self.assertIn("On RETHINK leave it a draft", self.text)
