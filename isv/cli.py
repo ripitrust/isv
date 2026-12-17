@@ -6,7 +6,7 @@
     isv report [--change ID] [--github]   metrics from the log
     isv trace <change>                    the audit chain of one change
     isv verify-log                        check the log's hash chain
-    isv check pr-body|surface|risk        mechanical checks for CI and agents
+    isv check pr-body|surface|risk|docs   mechanical checks for CI and agents
     isv template <name>                   print a template (brief, decision-card, ...)
     isv guard                             hook adapter: block unsafe shell commands
     isv review --prompt-file F            run the external reviewer on a prompt
@@ -152,6 +152,8 @@ def cmd_check(args: argparse.Namespace) -> int:
         for item in found:
             print(f"new {item.kind}: {item.identifier} ({item.path})")
         problems = checks.surface(_body(args), found)
+    elif args.what == "docs":
+        problems = checks.docs_content(args.base, cfg, config_mod.checkout_root(cwd))
     else:
         touched = checks.risk(args.base, cfg, cwd)
         print("risk path: " + ("yes" if touched else "no"))
@@ -259,7 +261,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("verify-log", help="check the hash chain").set_defaults(func=cmd_verify_log)
 
     chk = sub.add_parser("check", help="mechanical checks")
-    chk.add_argument("what", choices=("pr-body", "surface", "risk"))
+    chk.add_argument("what", choices=("pr-body", "surface", "risk", "docs"))
     chk.add_argument("--body-file", default="-", help="PR body file, or - for stdin")
     chk.add_argument("--base", default="origin/main", help="base ref for diff-based checks")
     chk.set_defaults(func=cmd_check)

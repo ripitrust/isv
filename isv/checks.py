@@ -4,10 +4,13 @@
 - ``surface``: every new table / flag / RPC / dependency (as defined by the project's
   detectors) added since the base is named in the PR body's "Surface budget" section.
 - ``risk``: which changed files fall under the project's risk paths.
+- ``docs_content``: lines a branch adds to briefs and ADRs hold no secrets, infrastructure
+  identifiers, addresses, local paths, other scripts or blocked words.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import subprocess
 from dataclasses import dataclass
@@ -133,3 +136,112 @@ def surface(body: str, findings: list[Finding]) -> list[str]:
 def risk(base: str, config: Config, cwd: Path) -> list[str]:
     """Changed files that fall under the project's risk paths."""
     return [path for path in changed_files(base, cwd) if matches(path, config.risk_paths)]
+
+
+# Content classes for `docs_content`, in report order. Each pattern finds candidates; a few are
+# then filtered (`_keep`). Secrets are masked in the report.
+_SECRET_CLASSES = frozenset({"secret", "secret-assignment", "url-credential"})
+_DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("secret", re.compile(
+        r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
+        r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+        r"|sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    )),
+    # A credential name given a value. Prose ("the token: rotated weekly") has no digit in a short
+    # word, so a value needs a digit or 20+ characters.
+    ("secret-assignment", re.compile(
+        r"\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*[\"']?"
+        r"(?=[^\s\"'<>${}]*\d|[^\s\"'<>${}]{20})[^\s\"'<>${}]{6,}",
+        re.IGNORECASE,
+    )),
+    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")),
+    ("arn", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{12}:")),
+    ("account-id", re.compile(r"(?<![\w.:-])\d{12}(?![\w.-])")),
+    ("pool-id", re.compile(r"\b[a-z]{2}(?:-gov)?-[a-z]+-\d_[A-Za-z0-9]{9}\b")),
+    ("ipv4", re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")),
+    ("ipv6", re.compile(r"(?<![\w:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")),
+    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")),
+    # A bare prefix, or a placeholder such as <name>, names nobody's machine.
+    ("local-path", re.compile(r"(?:/Users|/home|[A-Za-z]:\\Users)[/\\](?![<{$])[^/\\\s]+[/\\]")),
+)
+# Scripts that are not English, for docs.language = "en": Han, Kana, Hangul.
+_NOT_ENGLISH = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f]")
+_LANGUAGES = frozenset({"", "en"})
+# RFC 5737 / RFC 3849 documentation ranges, plus addresses that identify no host.
+_DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
+    "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",
+))
+_NO_REPLY = frozenset({"no-reply", "noreply"})
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,\d+)? @@")
+
+
+def _keep(kind: str, text: str) -> bool:
+    """False for candidates that are documentation values, not real identifiers."""
+    if kind in ("ipv4", "ipv6"):
+        try:
+            address = ipaddress.ip_address(text)
+        except ValueError:
+            return False  # a version string, a time such as 12:30:45
+        if address.is_loopback or address.is_unspecified:
+            return False
+        return not any(address in network for network in _DOC_NETWORKS)
+    if kind == "email":
+        local, _, domain = text.rpartition("@")
+        if local.lower() in _NO_REPLY:
+            return False
+        return not re.search(r"(^|\.)example(\.(com|org|net))?$", domain.lower())
+    return True
+
+
+def _added_lines(base: str, paths: list[str], cwd: Path) -> list[tuple[str, int, str]]:
+    """(path, line number, text) for every line the branch adds under ``paths``."""
+    diff = _git(["diff", "--unified=0", "--no-color", f"{base}...HEAD", "--", *paths], cwd)
+    added: list[tuple[str, int, str]] = []
+    path, number = "", 0
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else ""
+        elif hunk := _HUNK.match(line):
+            number = int(hunk.group(1))
+        elif line.startswith("+") and path:
+            added.append((path, number, line[1:]))
+            number += 1
+    return added
+
+
+def _shown(kind: str, text: str) -> str:
+    return text[:4] + "…" if kind in _SECRET_CLASSES else text
+
+
+def docs_content(base: str, config: Config, cwd: Path) -> list[str]:
+    """One ``<file>:<line> <class>: <match>`` per violation in lines added under the docs folders."""
+    if config.docs_language not in _LANGUAGES:
+        raise CheckError(f"docs.language {config.docs_language!r} is not supported (use \"en\")")
+
+    folders = [f":(top){d}" for d in (config.docs_dir, config.adr_dir) if d]
+    words = [
+        re.compile(rf"\b{re.escape(w)}\b" if w.isascii() else re.escape(w), re.IGNORECASE)
+        for w in config.docs_blocked_words
+    ]
+    problems: list[str] = []
+    for path, number, text in _added_lines(base, folders, cwd):
+        # An allowed string passes where it appears; the rest of the line is still scanned.
+        for allowed in config.docs_allow:
+            text = text.replace(allowed, " " * len(allowed))
+        found: list[tuple[str, str]] = []
+        for kind, pattern in _DOCS_CLASSES:
+            for match in pattern.finditer(text):
+                if _keep(kind, match.group(0)):
+                    found.append((kind, match.group(0)))
+                # A secret is reported once, masked; later classes must not echo it.
+                if kind in _SECRET_CLASSES:
+                    text = text[:match.start()] + " " * len(match.group(0)) + text[match.end():]
+        if config.docs_language == "en":
+            found += [("script", m.group(0)) for m in _NOT_ENGLISH.finditer(text)][:1]
+        for word in words:
+            found += [("blocked-word", m.group(0)) for m in word.finditer(text)]
+        # An ARN already reports its account ID.
+        if any(kind == "arn" for kind, _ in found):
+            found = [f for f in found if f[0] != "account-id"]
+        problems += [f"{path}:{number} {kind}: {_shown(kind, hit)}" for kind, hit in found]
+    return problems

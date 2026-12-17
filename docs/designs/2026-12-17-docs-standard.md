@@ -77,7 +77,7 @@ verify step 5 ─── isv check docs --base <base> ──▶ on the final head
 
 Content classes, each reported as `FAIL <file>:<line> <class>` with secrets masked:
 - secret values: key prefixes, private-key blocks, credentials in URLs, and a credential name
-  assigned a value (`password = hunter2`; the bare word "token:" in prose passes);
+  assigned a value with a digit or 20+ characters (the bare word "token:" in prose passes);
 - cloud account IDs and ARNs; identity-pool IDs;
 - IPv4 outside the documentation ranges, and IPv6;
 - email addresses, except `example.*` domains and `no-reply@` / `noreply@` senders;

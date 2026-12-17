@@ -1,5 +1,7 @@
+import os
 import re
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -90,6 +92,125 @@ class SurfaceTest(unittest.TestCase):
     def test_glob_double_star_matches_top_level(self) -> None:
         self.assertTrue(checks.matches("test_x.py", ("**/test_*.py",)))
         self.assertTrue(checks.matches("a/b/test_x.py", ("**/test_*.py",)))
+
+
+# One added line per content class; each must fail on its own line.
+_VIOLATIONS = {
+    "secret": "key AKIA" + "ABCDEFGHIJKLMNOP here",
+    "secret-assignment": "password = hunter2",
+    "url-credential": "postgres://app:s3cretpw@db.internal/app",
+    "account-id": "the account 123456789012 owns it",
+    "arn": "role arn:aws:iam::123456789012:role/app",
+    "pool-id": "pool ap-southeast-1_AbCdEfGh1",
+    "ipv4": "host 93.184.216.34 on port 8443",
+    "ipv6": "host 2a00:1450:4001:81b::200e",
+    "email": "write to alice@corp.test",
+    "local-path": "see /Users/alice/dev/notes.md",
+    "script": "decided by \u8001\u5e08",
+    "blocked-word": "Mallory approved it",
+}
+# Each must pass: prose, placeholders, documentation values and allowed strings.
+_CLEAN = (
+    "The token: rotated weekly by the platform.",
+    "The secret: stored in the secrets manager.",
+    "Bare prefixes such as /Users/ and /home/ are fine, as is /Users/<name>/.",
+    "Mail from no-reply@product.test or alice@example.com is fine.",
+    "Documentation hosts 192.0.2.10 and 2001:db8::1 are fine; so is 12:30:45.",
+    "Dashes \u2014 arrows \u2192 and caf\u00e9 are fine.",
+    "Support lives at help@product.test.",
+)
+
+
+class DocsContentTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        self._git("init", "-q", "-b", "main")
+        self._git("config", "user.email", "t@example.com")
+        self._git("config", "user.name", "t")
+        (self.repo / "docs" / "designs").mkdir(parents=True)
+        # An old violation on a line the branch keeps: not reported.
+        (self.repo / "docs" / "designs" / "old.md").write_text("account 999999999999\n")
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "base")
+        self._git("checkout", "-q", "-b", "feature")
+        lines = list(_VIOLATIONS.values()) + list(_CLEAN)
+        (self.repo / "docs" / "designs" / "new.md").write_text("\n".join(lines) + "\n")
+        with (self.repo / "docs" / "designs" / "old.md").open("a") as handle:
+            handle.write("clean addition\n")
+        # Under an ADR folder, while adr_dir is unset: not scanned.
+        (self.repo / "docs" / "decisions").mkdir()
+        (self.repo / "docs" / "decisions" / "0001-x.md").write_text("account 123456789012\n")
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "docs")
+        self.config = Config(
+            root=self.repo,
+            docs_language="en",
+            docs_allow=("help@product.test",),
+            docs_blocked_words=("Mallory",),
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _git(self, *args: str) -> None:
+        subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True)
+
+    def _problems(self) -> list[str]:
+        return checks.docs_content("main", self.config, self.repo)
+
+    def test_each_class_fails_on_its_line(self) -> None:
+        problems = self._problems()
+        for number, name in enumerate(_VIOLATIONS, start=1):
+            prefix = f"docs/designs/new.md:{number} "
+            self.assertTrue(any(p.startswith(prefix) for p in problems), f"{name}: {problems}")
+
+    def test_clean_lines_pass(self) -> None:
+        first_clean = len(_VIOLATIONS) + 1
+        for offset, line in enumerate(_CLEAN):
+            prefix = f"docs/designs/new.md:{first_clean + offset} "
+            hits = [p for p in self._problems() if p.startswith(prefix)]
+            self.assertEqual(hits, [], line)
+
+    def test_only_added_lines_in_the_docs_folders(self) -> None:
+        problems = self._problems()
+        self.assertFalse([p for p in problems if p.startswith("docs/designs/old.md")])
+        self.assertFalse([p for p in problems if p.startswith("docs/decisions/")])
+
+    def test_adr_dir_is_scanned_when_set(self) -> None:
+        config = Config(root=self.repo, adr_dir="docs/decisions")
+        problems = checks.docs_content("main", config, self.repo)
+        self.assertIn("docs/decisions/0001-x.md:1 account-id: 123456789012", problems)
+
+    def test_secrets_are_masked(self) -> None:
+        joined = "\n".join(self._problems())
+        self.assertNotIn("ABCDEFGHIJKLMNOP", joined)
+        self.assertNotIn("hunter2", joined)
+        self.assertNotIn("s3cretpw", joined)
+
+    def test_allow_hides_only_the_listed_string(self) -> None:
+        path = self.repo / "docs" / "designs" / "new.md"
+        path.write_text(path.read_text() + "help@product.test and bob@corp.test\n")
+        self._git("commit", "-qam", "more")
+        last = len(_VIOLATIONS) + len(_CLEAN) + 1
+        hits = [p for p in self._problems() if p.startswith(f"docs/designs/new.md:{last} ")]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("bob@corp.test", hits[0])
+
+    def test_cli_reports_and_exits_nonzero(self) -> None:
+        (self.repo / ".isv").mkdir()
+        (self.repo / ".isv" / "config.toml").write_text('[docs]\nlanguage = "en"\n')
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+        run = subprocess.run(
+            [sys.executable, "-m", "isv", "check", "docs", "--base", "main"],
+            cwd=self.repo, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("FAIL docs/designs/new.md:11 script:", run.stdout)
+
+    def test_language_and_words_are_off_unless_configured(self) -> None:
+        problems = checks.docs_content("main", Config(root=self.repo), self.repo)
+        self.assertFalse([p for p in problems if " script" in p or " blocked-word" in p])
 
 
 class GuardTest(unittest.TestCase):
