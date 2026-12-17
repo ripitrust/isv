@@ -151,14 +151,15 @@ _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
     # word, so a value needs a digit or 20+ characters.
     ("secret-assignment", re.compile(
         r"\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*[\"']?"
+        r"(?!(?-i:[A-Z0-9_]+)\b|[^\s\"'<>${}]*/)"
         r"(?=[^\s\"'<>${}]*\d|[^\s\"'<>${}]{20})[^\s\"'<>${}]{6,}",
         re.IGNORECASE,
     )),
-    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@")),
+    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@")),
     ("arn", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{12}:")),
-    ("account-id", re.compile(r"(?<![\w.:-])\d{12}(?![\w.-])")),
+    ("account-id", re.compile(r"(?<![\w.:])\d{12}(?!\w|\.\d)")),
     ("pool-id", re.compile(r"\b[a-z]{2}(?:-gov)?-[a-z]+-\d_[A-Za-z0-9]{9}\b")),
-    ("ipv4", re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")),
+    ("ipv4", re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\d)")),
     ("ipv6", re.compile(r"(?<![\w:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")),
     ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")),
     # A bare prefix, or a placeholder such as <name>, names nobody's machine.
@@ -172,7 +173,9 @@ _DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
     "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",
 ))
 _NO_REPLY = frozenset({"no-reply", "noreply"})
-_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,\d+)? @@")
+_NOT_MAILBOX_USERS = frozenset({"git"})  # git@host:org/repo
+_FILE_SUFFIXES = frozenset({"png", "jpg", "jpeg", "gif", "svg", "webp"})  # logo@2x.png
+_HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def _keep(kind: str, text: str) -> bool:
@@ -187,25 +190,46 @@ def _keep(kind: str, text: str) -> bool:
         return not any(address in network for network in _DOC_NETWORKS)
     if kind == "email":
         local, _, domain = text.rpartition("@")
-        if local.lower() in _NO_REPLY:
+        if local.lower() in _NO_REPLY | _NOT_MAILBOX_USERS:
+            return False
+        if domain.rsplit(".", 1)[-1].lower() in _FILE_SUFFIXES:
             return False
         return not re.search(r"(^|\.)example(\.(com|org|net))?$", domain.lower())
     return True
 
 
-def _added_lines(base: str, paths: list[str], cwd: Path) -> list[tuple[str, int, str]]:
-    """(path, line number, text) for every line the branch adds under ``paths``."""
-    diff = _git(["diff", "--unified=0", "--no-color", f"{base}...HEAD", "--", *paths], cwd)
-    added: list[tuple[str, int, str]] = []
-    path, number = "", 0
+def _hunk_lines(diff: str) -> list[tuple[int, str]]:
+    """(line number, text) of added lines, counted by each hunk's header so content never
+    looks like a header (an added line "++ x" shows as "+++ x")."""
+    added: list[tuple[int, str]] = []
+    old_left = new_left = number = 0
     for line in diff.splitlines():
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else ""
-        elif hunk := _HUNK.match(line):
-            number = int(hunk.group(1))
-        elif line.startswith("+") and path:
-            added.append((path, number, line[1:]))
-            number += 1
+        if old_left or new_left:
+            if line.startswith("+"):
+                added.append((number, line[1:]))
+                number += 1
+                new_left -= 1
+            elif line.startswith("-"):
+                old_left -= 1
+            continue
+        if hunk := _HUNK.match(line):
+            old_left = int(hunk.group(1) or 1)
+            number = int(hunk.group(2))
+            new_left = int(hunk.group(3) or 1)
+    return added
+
+
+def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, int, str]]:
+    """(path, line number, text) for every line the branch adds under ``folders``."""
+    # -z gives each name verbatim; fixed options keep a user's diff config out of the output.
+    listed = _git(["diff", "-z", "--name-only", "--diff-filter=d", f"{base}...HEAD", "--", *folders], cwd)
+    added: list[tuple[str, int, str]] = []
+    for path in filter(None, listed.split("\0")):
+        diff = _git([
+            "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
+            f"{base}...HEAD", "--", f":(top,literal){path}",
+        ], cwd)
+        added += [(path, number, text) for number, text in _hunk_lines(diff)]
     return added
 
 
@@ -219,15 +243,18 @@ def docs_content(base: str, config: Config, cwd: Path) -> list[str]:
         raise CheckError(f"docs.language {config.docs_language!r} is not supported (use \"en\")")
 
     folders = [f":(top){d}" for d in (config.docs_dir, config.adr_dir) if d]
+    # Whole strings only: allowing a@x.test must not hide ma@x.test or a@x.test.org.
+    allows = [re.compile(rf"(?<![\w.@-]){re.escape(a)}(?!\w|[.@-]\w)") for a in config.docs_allow]
+    # Bounded by non-word characters, so "@handle" matches; scripts without spaces match anywhere.
     words = [
-        re.compile(rf"\b{re.escape(w)}\b" if w.isascii() else re.escape(w), re.IGNORECASE)
+        re.compile(re.escape(w) if _NOT_ENGLISH.search(w) else rf"(?<!\w){re.escape(w)}(?!\w)", re.IGNORECASE)
         for w in config.docs_blocked_words
     ]
     problems: list[str] = []
     for path, number, text in _added_lines(base, folders, cwd):
         # An allowed string passes where it appears; the rest of the line is still scanned.
-        for allowed in config.docs_allow:
-            text = text.replace(allowed, " " * len(allowed))
+        for allowed in allows:
+            text = allowed.sub(lambda m: " " * len(m.group(0)), text)
         found: list[tuple[str, str]] = []
         for kind, pattern in _DOCS_CLASSES:
             for match in pattern.finditer(text):

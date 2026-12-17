@@ -99,15 +99,20 @@ _VIOLATIONS = {
     "secret": "key AKIA" + "ABCDEFGHIJKLMNOP here",
     "secret-assignment": "password = hunter2",
     "url-credential": "postgres://app:s3cretpw@db.internal/app",
+    "url-credential-no-user": "redis://:p4ssw0rd@cache.internal:6379/0",
     "account-id": "the account 123456789012 owns it",
+    "account-id-sentence-end": "The prod account is 123456789012.",
+    "account-id-in-name": "bucket cdk-hnb659fds-assets-123456789012-us-east-1",
     "arn": "role arn:aws:iam::123456789012:role/app",
     "pool-id": "pool ap-southeast-1_AbCdEfGh1",
     "ipv4": "host 93.184.216.34 on port 8443",
+    "ipv4-sentence-end": "Reach it at 10.1.2.3.",
     "ipv6": "host 2a00:1450:4001:81b::200e",
     "email": "write to alice@corp.test",
     "local-path": "see /Users/alice/dev/notes.md",
     "script": "decided by \u8001\u5e08",
     "blocked-word": "Mallory approved it",
+    "blocked-handle": "ping @ops-bot today",
 }
 # Each must pass: prose, placeholders, documentation values and allowed strings.
 _CLEAN = (
@@ -118,6 +123,8 @@ _CLEAN = (
     "Documentation hosts 192.0.2.10 and 2001:db8::1 are fine; so is 12:30:45.",
     "Dashes \u2014 arrows \u2192 and caf\u00e9 are fine.",
     "Support lives at help@product.test.",
+    "Clone with git@github.com:org/repo.git and see img/logo@2x.png.",
+    "The secret: team/staging/DATABASE_URL, the token: GITHUB_DEPLOY_KEY.",
 )
 
 
@@ -147,7 +154,7 @@ class DocsContentTest(unittest.TestCase):
             root=self.repo,
             docs_language="en",
             docs_allow=("help@product.test",),
-            docs_blocked_words=("Mallory",),
+            docs_blocked_words=("Mallory", "@ops-bot"),
         )
 
     def tearDown(self) -> None:
@@ -187,6 +194,7 @@ class DocsContentTest(unittest.TestCase):
         self.assertNotIn("ABCDEFGHIJKLMNOP", joined)
         self.assertNotIn("hunter2", joined)
         self.assertNotIn("s3cretpw", joined)
+        self.assertNotIn("p4ssw0rd", joined)
 
     def test_allow_hides_only_the_listed_string(self) -> None:
         path = self.repo / "docs" / "designs" / "new.md"
@@ -197,6 +205,27 @@ class DocsContentTest(unittest.TestCase):
         self.assertEqual(len(hits), 1)
         self.assertIn("bob@corp.test", hits[0])
 
+    def test_allow_matches_whole_strings_only(self) -> None:
+        path = self.repo / "docs" / "designs" / "new.md"
+        path.write_text(path.read_text() + "help@product.test.org and xhelp@product.test\n")
+        self._git("commit", "-qam", "more")
+        last = len(_VIOLATIONS) + len(_CLEAN) + 1
+        hits = [p for p in self._problems() if p.startswith(f"docs/designs/new.md:{last} ")]
+        self.assertEqual(len(hits), 2, hits)
+
+    def test_file_names_and_diff_settings_do_not_hide_lines(self) -> None:
+        # Non-ASCII and spaced names, a line starting with "++", and a user's diff config.
+        folder = self.repo / "docs" / "designs"
+        (folder / "\u7b80\u62a5.md").write_text("account 123456789012\n")
+        (folder / "my brief.md").write_text("account 123456789012\n")
+        (folder / "plus.md").write_text("ok\n++ not a header\naccount 123456789012\n")
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "names")
+        self._git("config", "diff.noprefix", "true")
+        problems = self._problems()
+        for name in ("\u7b80\u62a5.md:1", "my brief.md:1", "plus.md:3"):
+            self.assertIn(f"docs/designs/{name} account-id: 123456789012", problems)
+
     def test_cli_reports_and_exits_nonzero(self) -> None:
         (self.repo / ".isv").mkdir()
         (self.repo / ".isv" / "config.toml").write_text('[docs]\nlanguage = "en"\n')
@@ -206,7 +235,8 @@ class DocsContentTest(unittest.TestCase):
             cwd=self.repo, capture_output=True, text=True, env=env,
         )
         self.assertEqual(run.returncode, 1)
-        self.assertIn("FAIL docs/designs/new.md:11 script:", run.stdout)
+        line = list(_VIOLATIONS).index("script") + 1
+        self.assertIn(f"FAIL docs/designs/new.md:{line} script:", run.stdout)
 
     def test_language_and_words_are_off_unless_configured(self) -> None:
         problems = checks.docs_content("main", Config(root=self.repo), self.repo)
