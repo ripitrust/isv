@@ -292,6 +292,7 @@ class DocsContentTest(unittest.TestCase):
         # A copy whose source stays is new content: every line of it is scanned.
         (folder / "copy.md").write_text((folder / "old.md").read_text())
         (folder / "latin.md").write_bytes(b"caf\xe9 account 123456789015\n")
+        (folder / "a\rb.md").write_text("fine\n")
         self._git("add", ".")
         self._git("commit", "-q", "-m", "assets")
         problems = self._problems()

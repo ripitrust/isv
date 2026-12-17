@@ -273,7 +273,7 @@ def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, in
     """(path, line number, text) for every line the branch adds under ``folders``."""
     start = _git(["merge-base", base, "HEAD"], cwd).strip()
     # -z gives each name verbatim; a rename lists its source, then its destination.
-    listed = _git([*_DIFF, "-z", "--name-status", "-M", "--diff-filter=d", start, "HEAD",
+    listed = _git_text([*_DIFF, "-z", "--name-status", "-M", "--diff-filter=d", start, "HEAD",
                    "--", *folders], cwd).split("\0")
     added: list[tuple[str, int, str]] = []
     index = 0
