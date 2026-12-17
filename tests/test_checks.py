@@ -99,6 +99,7 @@ _VIOLATIONS = (
     ("secret", "key AKIA" + "ABCDEFGHIJKLMNOP here"),
     ("secret", "deploy key-AKIA" + "ABCDEFGHIJKLMNOP here"),
     ("secret", "token-ghp_" + "abcdefghijklmnopqrstuvwxyz0123"),
+    ("secret", "key-sk-" + "abcdefghijklmnopqrstuvw0"),
     ("secret", "Use _sk_" + "live_abcdefgh1234_ in tests."),
     ("ipv6", "Old host dead:beef::cafe answered."),
     ("email", "Write to noreplyjohn@corp.test."),

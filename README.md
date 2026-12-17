@@ -71,6 +71,7 @@ cd your-repo && isv init     # writes .isv/config.toml and git-ignores .isv/log/
 Then edit `.isv/config.toml`: at least the **risk paths** (what you want to approve yourself) and,
 if you have one, a **reviewer from another model family** (see [Reviewers](#reviewers)).
 Commit `.isv/config.toml`: every machine, worktree and cloud session then reads the same rules.
+isv reads it from the main checkout, so a branch's edits to it take effect once merged.
 
 **4. Work.** In an agent session in that repository:
 

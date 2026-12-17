@@ -18,7 +18,7 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
    do not ask again per slice unless a stop-the-line condition fires.
 3. For a T2 change, commit the brief on the first slice's branch and run
    `isv check docs --base <base> --change <id>`: it fails until a committed file under `docs_dir`
-   names the change. Fix every failure.
+   names the change. Fix every failure before pushing the branch, as in `build` step 5.
 4. Then create one issue per slice from `isv template slice-issue` (goal, acceptance checks, out of
    scope, dependencies, risk path).
    `isv log slice.created slice=s<n> risk_path=true|false checks=<n> issue=<n>`.
@@ -42,10 +42,12 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
 4. **Self-check with fresh eyes:** a subagent with no history reads the diff once for bugs and for
    code that can be deleted. Apply what holds.
 5. **PR body** from `isv template pr-body`. Then run locally:
-   `isv check pr-body --body-file <file>`, `isv check surface --base <base> --body-file <file>` and
-   `isv check docs --base <base>` (briefs and ADRs the branch adds or changes). Fix every `docs`
-   failure before opening the PR. New surface beyond the brief's budget is a stop-the-line, not a
-   footnote.
+   `isv check pr-body --body-file <file>` and `isv check surface --base <base> --body-file <file>`.
+   New surface beyond the brief's budget is a stop-the-line, not a footnote. For briefs and ADRs,
+   which `isv check docs` reads from commits: commit, then run `isv check docs --base <base>`, and
+   fix every failure before the first push, in the commit that added the line (amend or fixup), so
+   no pushed commit carries it. A line already pushed stays in history even after a later commit
+   removes it: stop and tell the human (`isv log stop.line reason=irreversible`).
 6. **Open the PR as a draft** (`gh pr create --draft`), linked to the issue, then run `verify` on it.
 7. **Continue** with the next unblocked slice without asking, unless a stop-the-line fires. When none
    is left, run `close` once the last PR has merged.
