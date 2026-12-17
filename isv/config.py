@@ -47,6 +47,10 @@ class Config:
     test_globs: tuple[str, ...] = DEFAULT_TEST_GLOBS
     pr_sections: tuple[str, ...] = DEFAULT_PR_SECTIONS
     detectors: tuple[Detector, ...] = field(default_factory=tuple)
+    # Content rules for briefs and ADRs (`isv check docs`); empty values switch a rule off.
+    docs_language: str = ""
+    docs_allow: tuple[str, ...] = ()
+    docs_blocked_words: tuple[str, ...] = ()
 
     @property
     def log_dir(self) -> Path:
@@ -89,6 +93,7 @@ def load(start: Path | None = None) -> Config:
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     project = raw.get("project", {})
     review = raw.get("review", {})
+    docs = raw.get("docs", {})
     detectors = tuple(
         Detector(name=d["name"], paths=tuple(d["paths"]), pattern=d["pattern"])
         for d in raw.get("surface", {}).get("detectors", [])
@@ -108,5 +113,8 @@ def load(start: Path | None = None) -> Config:
         risk_paths=tuple(raw.get("risk", {}).get("paths", ())),
         test_globs=tuple(project.get("test_globs", DEFAULT_TEST_GLOBS)),
         pr_sections=tuple(raw.get("pr", {}).get("required_sections", DEFAULT_PR_SECTIONS)),
+        docs_language=docs.get("language", Config.docs_language),
+        docs_allow=tuple(docs.get("allow", ())),
+        docs_blocked_words=tuple(docs.get("blocked_words", ())),
         detectors=detectors,
     )
