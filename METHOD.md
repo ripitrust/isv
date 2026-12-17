@@ -81,8 +81,10 @@ each ADR or `ADR: none — <reason>`, and each ADR names its change and brief. A
 
 Briefs and ADRs are committed under `docs_dir` and `adr_dir`, never kept only in a private folder,
 so every machine and reviewer reads the same record. Each line a branch adds to them must be
-publishable: no secret values, account IDs, IP addresses, identity-pool IDs, personal email
-addresses, local machine paths or blocked names, in `docs.language`. `isv check docs` enforces this
+publishable, in `docs.language`: no secret values, account IDs or ARNs, identity-pool IDs, IP
+addresses (documentation ranges and loopback pass), email addresses (`example.*` and no-reply
+senders pass; list a role address in `docs.allow`), local machine paths, or words in
+`docs.blocked_words`, such as teammates' names. `isv check docs` enforces this
 from `slice cut` to `verify`; lines that already existed are not re-checked.
 
 ## Review

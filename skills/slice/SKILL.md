@@ -16,12 +16,12 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
    check belongs to a slice), dependencies, and whether it touches a **risk path** (`risk.paths` in
    `.isv/config.toml`). The human approves the list **once**. That one go-ahead covers every slice;
    do not ask again per slice unless a stop-the-line condition fires.
-3. Then create one issue per slice from `isv template slice-issue` (goal, acceptance checks, out of
+3. For a T2 change, commit the brief on the first slice's branch and run
+   `isv check docs --base <base> --change <id>`: it fails until a committed file under `docs_dir`
+   names the change. Fix every failure.
+4. Then create one issue per slice from `isv template slice-issue` (goal, acceptance checks, out of
    scope, dependencies, risk path).
    `isv log slice.created slice=s<n> risk_path=true|false checks=<n> issue=<n>`.
-   For a T2 change, first commit the brief on the first slice's branch and run
-   `isv check docs --base <base> --change <id>`: it fails until a committed file under `docs_dir`
-   names the change, and on any content the standard forbids. Fix it before creating the issues.
 
 ## build: slice → pull request
 
@@ -29,6 +29,7 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
    A check without a named mutation (every T1 check, which has no brief) gets one here.
    A T1 change has no `frame` step, so open it here:
    `isv log change.started --change <YYYYMMDD-slug> tier=T1 slug=<slug> issue=<n>`.
+   Slice 1 continues on the branch that holds the brief, so its PR ships the brief.
 2. **Smallest change that works**, taking the first rung that fully solves it: does it need to exist →
    existing code → standard library or platform → an installed dependency → minimal new code.
    **Never cut:** validation at trust boundaries, error handling that prevents data loss, security,
@@ -66,8 +67,8 @@ check has run, or when the human abandons the change.
    `adr_dir`, the brief's Decisions table is the record.
 3. **T2:** fill the brief's **Outcome** section with that list and set its status to `closed`. With
    `adr_dir` set, the Outcome has one line per ADR, `ADR: <path>`, or `ADR: none — <reason>` when no
-   decision earned one, so "not needed" and "forgotten" differ. Run `isv check docs --base <base>`
-   and fix every failure. The brief replaces a separate summary document; ship it through the
+   decision earned one, so "not needed" and "forgotten" differ. The check reads commits, so
+   commit, then run `isv check docs --base <base>` and fix every failure. The brief replaces a separate summary document; ship it through the
    repository's normal review path.
 4. Once that has merged: `isv log change.closed --change <id> outcome=shipped|abandoned
    detail=<one line>`. `shipped` means every acceptance check ran and passed.

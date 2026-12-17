@@ -149,10 +149,10 @@ _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
     # First, so a key-shaped user name cannot be blanked before its password is found.
     ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)),
     ("secret", re.compile(
-        # Not inside a longer name: "risk-staging-…" holds "sk-staging-…".
-        r"(?<![A-Za-z0-9_-])(?:(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
+        r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
         r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
-        r"|sk-[A-Za-z0-9_-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+        # Not inside a longer name: "risk-staging-…" holds "sk-staging-…".
+        r"|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     )),
     # A credential name given a value. Prose ("the token: rotated weekly") has no digit in its
     # word, so a value needs a digit or 20+ characters; a path or an UPPER_CASE_NAME names a secret.
@@ -193,7 +193,7 @@ _LANGUAGES = frozenset({"", "en"})
 _DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
     "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",
 ))
-_NO_REPLY = ("no-reply", "noreply")
+_NO_REPLY = re.compile(r"no-?reply(?:[-_.+]|$)", re.IGNORECASE)
 _FILE_SUFFIXES = frozenset({"png", "jpg", "jpeg", "gif", "svg", "webp"})  # logo@2x.png
 _EXAMPLE_DOMAIN = re.compile(r"(^|\.)example(\.[a-z]+)*$")
 _BINARY_PROBE = 8000
@@ -215,14 +215,14 @@ def _keep(kind: str, text: str) -> bool:
             address = ipaddress.ip_address(text)
         except ValueError:
             return False  # a version string, a time such as 12:30:45
-        if not any(c.isdigit() for c in text):
+        if text.startswith("::") and not any(c.isdigit() for c in text):
             return False  # "::add-mask::" is a command, not an address
         if address.is_loopback or address.is_unspecified:
             return False
         return not any(address in network for network in _DOC_NETWORKS)
     if kind == "email":
         local, _, domain = text.rpartition("@")
-        if local.lower().startswith(_NO_REPLY):  # no-reply-staging@ too
+        if _NO_REPLY.match(local):  # no-reply-staging@ too
             return False
         if domain.rsplit(".", 1)[-1].lower() in _FILE_SUFFIXES:
             return False

@@ -81,8 +81,8 @@ Log with `isv log <event> --change <id> …` (see `frame` for setup).
    not run.
    Settle what you can of every round's `Not verified:` line (run the test, read the other service);
    what is left, and any check that did not run, goes in the verdict.
-   Where the repository has `.isv/config.toml`, run `isv check docs --base <base>` on the final head,
-   even after a commit step 4 exempts from review. Each failure is an IMPORTANT finding.
+   Run `isv check docs --base <base>` on the final head, even after a commit step 4 exempts from
+   review. Each failure is an IMPORTANT finding.
 
    **Verdict** — `isv log verdict pr=<n> verdict=… rounds=<r>` (if both NEEDS-HUMAN and RETHINK apply,
    RETHINK):

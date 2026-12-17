@@ -96,9 +96,8 @@ Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<t
   the problem, the design, rejected alternatives, your decisions, a surface budget (every new table,
   flag, RPC or dependency, and why an existing one can't do the job), and acceptance checks that
   must fail on a wrong implementation. You approve it once, and the slice list once. It is
-  committed with the first slice, so it must be publishable: `isv check docs` fails on secret
-  values, account IDs, IP addresses, personal email addresses, local paths, other languages and
-  the names you block.
+  committed with the first slice, so it must be publishable; `isv check docs` enforces the
+  content rules in [METHOD](METHOD.md#the-brief).
 - **A record comment for each review**. Its first line gives the verdict, where to look first and
   what was not verified: `isv verdict: MERGE · Look first: nothing · Not verified: none`. Below it are
   the commit it covers and every finding and how it was handled. While a review runs the PR carries

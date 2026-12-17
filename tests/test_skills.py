@@ -74,6 +74,11 @@ class DocsStandardTest(unittest.TestCase):
         cut, _, rest = text.partition("## build")
         build, _, close = rest.partition("## close")
         self.assertIn("isv check docs --base <base> --change <id>", cut)
+        # The brief is checked before the issues exist, and slice 1 ships it.
+        self.assertLess(cut.index("docs --base <base> --change <id>"), cut.index("create one issue per slice"))
+        self.assertIn("Slice 1 continues on the branch that holds the brief", build)
+        # The check reads commits, not the working tree.
+        self.assertIn("commit, then run `isv check docs --base <base>`", close)
         self.assertIn("isv check docs --base <base>", build)
         self.assertIn("isv check docs --base <base>", close)
         self.assertIn("ADR: none — <reason>", close)
@@ -82,7 +87,9 @@ class DocsStandardTest(unittest.TestCase):
     def test_verify_runs_the_docs_check_on_the_final_head(self) -> None:
         text = _flat(SKILLS / "verify" / "SKILL.md")
         step5 = text.partition("5. **Before the verdict**")[2].partition("**Verdict**")[0]
-        self.assertIn("`isv check docs --base <base>` on the final head", step5)
+        self.assertIn("Run `isv check docs --base <base>` on the final head", step5)
+        # The config lives in the main checkout; a PR worktree may not have it.
+        self.assertNotIn("Where the repository has", step5)
         self.assertIn("even after a commit step 4 exempts", step5)
         self.assertIn("Each failure is an IMPORTANT finding", step5)
 
