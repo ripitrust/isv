@@ -70,7 +70,8 @@ check has run, or when the human abandons the change.
 3. **T2:** fill the brief's **Outcome** section with that list and set its status to `closed`. With
    `adr_dir` set, the Outcome has one line per ADR, `ADR: <path>`, or `ADR: none — <reason>` when no
    decision earned one, so "not needed" and "forgotten" differ. The check reads commits, so
-   commit, then run `isv check docs --base <base>` and fix every failure. The brief replaces a separate summary document; ship it through the
+   commit, then run `isv check docs --base <base>` and fix every failure before the first push, as in
+   `build` step 5. The brief replaces a separate summary document; ship it through the
    repository's normal review path.
 4. Once that has merged: `isv log change.closed --change <id> outcome=shipped|abandoned
    detail=<one line>`. `shipped` means every acceptance check ran and passed.

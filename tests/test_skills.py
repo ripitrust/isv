@@ -79,7 +79,8 @@ class DocsStandardTest(unittest.TestCase):
         self.assertIn("Slice 1 continues on the branch that holds the brief", build)
         # The check reads commits, not the working tree.
         self.assertIn("commit, then run `isv check docs --base <base>`", close)
-        self.assertIn("commit, then run", build)
+        self.assertIn("before the first push, as in `build` step 5", close)
+        self.assertIn("commit, then run `isv check docs --base <base>`", build)
         # A later commit does not take a line back out of pushed history.
         self.assertIn("before the first push", build)
         self.assertIn("reason=irreversible", build)
