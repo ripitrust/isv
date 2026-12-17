@@ -138,9 +138,12 @@ def risk(base: str, config: Config, cwd: Path) -> list[str]:
     return [path for path in changed_files(base, cwd) if matches(path, config.risk_paths)]
 
 
-# Content classes for `docs_content`, in report order. Each pattern finds candidates; a few are
+# Content classes for `docs_content`, in report order. Each pattern finds candidates; some are
 # then filtered (`_keep`). Secrets are masked in the report.
 _SECRET_CLASSES = frozenset({"secret", "secret-assignment", "url-credential"})
+# A match of these is blanked before later classes run: a secret is not echoed by another class,
+# and an ARN is not reported again as an account ID.
+_BLANKED_CLASSES = _SECRET_CLASSES | {"arn"}
 _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("secret", re.compile(
         r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
@@ -148,34 +151,52 @@ _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
         r"|sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     )),
     # A credential name given a value. Prose ("the token: rotated weekly") has no digit in a short
-    # word, so a value needs a digit or 20+ characters.
+    # word, so a value needs a digit or 20+ characters; a path or an UPPER_CASE_NAME names a secret.
     ("secret-assignment", re.compile(
         r"\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*[\"']?"
-        r"(?!(?-i:[A-Z0-9_]+)\b|[^\s\"'<>${}]*/)"
-        r"(?=[^\s\"'<>${}]*\d|[^\s\"'<>${}]{20})[^\s\"'<>${}]{6,}",
+        r"(?!(?-i:[A-Z][A-Z0-9]*_[A-Z0-9_]*)\b|[^\s\"'<>${}]*/)"
+        r"(?=[^\s\"'<>${}]*\d|[^\s\"'<>${}]{20})[^\s\"'<>${}]{4,}",
         re.IGNORECASE,
     )),
-    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@")),
-    ("arn", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:\d{12}:")),
-    ("account-id", re.compile(r"(?<![\w.:])\d{12}(?!\w|\.\d)")),
-    ("pool-id", re.compile(r"\b[a-z]{2}(?:-gov)?-[a-z]+-\d_[A-Za-z0-9]{9}\b")),
+    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)),
+    # The account field may be empty (S3); "aws" (AWS-managed policies) names no account.
+    ("arn", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:(?:\d{12})?:[^\s`'\")\]]+")),
+    ("account-id", re.compile(r"(?<![\w.])\d{12}(?!\w|\.\d)")),
+    # User pools (region_ID) and identity pools (region:UUID).
+    ("pool-id", re.compile(
+        r"\b[a-z]{2}(?:-gov)?-[a-z]+-\d(?:_[A-Za-z0-9]{9}\b"
+        r"|:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b)"
+    )),
     ("ipv4", re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?!\w|\.\d)")),
     ("ipv6", re.compile(r"(?<![\w:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")),
-    ("email", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")),
-    # A bare prefix, or a placeholder such as <name>, names nobody's machine.
-    ("local-path", re.compile(r"(?:/Users|/home|[A-Za-z]:\\Users)[/\\](?![<{$])[^/\\\s]+[/\\]")),
+    # Not a clone address (git@host:org/repo).
+    ("email", re.compile(
+        r"\b(?!git@[A-Za-z0-9.-]+:)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b"
+    )),
+    # A bare prefix, or a placeholder such as <name>, names nobody's machine. Windows user
+    # folders may contain spaces.
+    ("local-path", re.compile(r"/(?:Users|home)/(?![<{$])[^/\s]+/|[A-Za-z]:\\Users\\(?![<{$])[^\\\n]+?\\")),
 )
-# Scripts that are not English, for docs.language = "en": Han, Kana, Hangul.
-_NOT_ENGLISH = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f]")
+# Scripts that are not English, for docs.language = "en": Han (with its extensions, radicals and
+# punctuation), Kana, Bopomofo, Hangul and full-width forms.
+_NOT_ENGLISH = re.compile(
+    "[\u1100-\u11ff\u2e80-\u2fdf\u3000-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f"
+    "\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\U00020000-\U0003ffff]"
+)
 _LANGUAGES = frozenset({"", "en"})
-# RFC 5737 / RFC 3849 documentation ranges, plus addresses that identify no host.
+# RFC 5737 / RFC 3849 documentation ranges; loopback and unspecified addresses name no host.
 _DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
     "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",
 ))
 _NO_REPLY = frozenset({"no-reply", "noreply"})
-_NOT_MAILBOX_USERS = frozenset({"git"})  # git@host:org/repo
 _FILE_SUFFIXES = frozenset({"png", "jpg", "jpeg", "gif", "svg", "webp"})  # logo@2x.png
+_EXAMPLE_DOMAIN = re.compile(r"(^|\.)example(\.[a-z]+)*$")
 _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+# Fixed diff options, so a user's diff config cannot change what is parsed.
+_DIFF = [
+    "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+    "--text", "--unified=0", "--inter-hunk-context=0",
+]
 
 
 def _keep(kind: str, text: str) -> bool:
@@ -190,11 +211,11 @@ def _keep(kind: str, text: str) -> bool:
         return not any(address in network for network in _DOC_NETWORKS)
     if kind == "email":
         local, _, domain = text.rpartition("@")
-        if local.lower() in _NO_REPLY | _NOT_MAILBOX_USERS:
+        if local.lower() in _NO_REPLY:
             return False
         if domain.rsplit(".", 1)[-1].lower() in _FILE_SUFFIXES:
             return False
-        return not re.search(r"(^|\.)example(\.(com|org|net))?$", domain.lower())
+        return not _EXAMPLE_DOMAIN.search(domain.lower())
     return True
 
 
@@ -203,7 +224,8 @@ def _hunk_lines(diff: str) -> list[tuple[int, str]]:
     looks like a header (an added line "++ x" shows as "+++ x")."""
     added: list[tuple[int, str]] = []
     old_left = new_left = number = 0
-    for line in diff.splitlines():
+    # Split on newlines only: U+2028 and friends are content.
+    for line in diff.split("\n"):
         if old_left or new_left:
             if line.startswith("+"):
                 added.append((number, line[1:]))
@@ -221,14 +243,22 @@ def _hunk_lines(diff: str) -> list[tuple[int, str]]:
 
 def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, int, str]]:
     """(path, line number, text) for every line the branch adds under ``folders``."""
-    # -z gives each name verbatim; fixed options keep a user's diff config out of the output.
-    listed = _git(["diff", "-z", "--name-only", "--diff-filter=d", f"{base}...HEAD", "--", *folders], cwd)
+    start = _git(["merge-base", base, "HEAD"], cwd).strip()
+    # -z gives each name verbatim; a rename or copy lists its source, then its destination.
+    listed = _git([*_DIFF, "-z", "--name-status", "-M", "-C", "--diff-filter=d", start, "HEAD",
+                   "--", *folders], cwd).split("\0")
     added: list[tuple[str, int, str]] = []
-    for path in filter(None, listed.split("\0")):
-        diff = _git([
-            "diff", "--unified=0", "--no-color", "--no-ext-diff", "--no-textconv",
-            f"{base}...HEAD", "--", f":(top,literal){path}",
-        ], cwd)
+    index = 0
+    while index < len(listed) - 1:
+        status = listed[index]
+        if status[:1] in ("R", "C"):
+            source, path = listed[index + 1], listed[index + 2]
+            diff = _git([*_DIFF, f"{start}:{source}", f"HEAD:{path}"], cwd)
+            index += 3
+        else:
+            path = listed[index + 1]
+            diff = _git([*_DIFF, start, "HEAD", "--", f":(top,literal){path}"], cwd)
+            index += 2
         added += [(path, number, text) for number, text in _hunk_lines(diff)]
     return added
 
@@ -243,8 +273,8 @@ def docs_content(base: str, config: Config, cwd: Path) -> list[str]:
         raise CheckError(f"docs.language {config.docs_language!r} is not supported (use \"en\")")
 
     folders = [f":(top){d}" for d in (config.docs_dir, config.adr_dir) if d]
-    # Whole strings only: allowing a@x.test must not hide ma@x.test or a@x.test.org.
-    allows = [re.compile(rf"(?<![\w.@-]){re.escape(a)}(?!\w|[.@-]\w)") for a in config.docs_allow]
+    # Whole strings only: allowing a@x.test must not hide ma@x.test, u+a@x.test or a@x.test.org.
+    allows = [re.compile(rf"(?<![\w.@+%-]){re.escape(a)}(?!\w|[.@-]\w)") for a in config.docs_allow]
     # Bounded by non-word characters, so "@handle" matches; scripts without spaces match anywhere.
     words = [
         re.compile(re.escape(w) if _NOT_ENGLISH.search(w) else rf"(?<!\w){re.escape(w)}(?!\w)", re.IGNORECASE)
@@ -260,15 +290,11 @@ def docs_content(base: str, config: Config, cwd: Path) -> list[str]:
             for match in pattern.finditer(text):
                 if _keep(kind, match.group(0)):
                     found.append((kind, match.group(0)))
-                # A secret is reported once, masked; later classes must not echo it.
-                if kind in _SECRET_CLASSES:
+                if kind in _BLANKED_CLASSES:
                     text = text[:match.start()] + " " * len(match.group(0)) + text[match.end():]
         if config.docs_language == "en":
             found += [("script", m.group(0)) for m in _NOT_ENGLISH.finditer(text)][:1]
         for word in words:
             found += [("blocked-word", m.group(0)) for m in word.finditer(text)]
-        # An ARN already reports its account ID.
-        if any(kind == "arn" for kind, _ in found):
-            found = [f for f in found if f[0] != "account-id"]
         problems += [f"{path}:{number} {kind}: {_shown(kind, hit)}" for kind, hit in found]
     return problems

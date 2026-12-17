@@ -79,8 +79,9 @@ Content classes, each reported as `FAIL <file>:<line> <class>` with secrets mask
 - secret values: key prefixes, private-key blocks, credentials in URLs, and a credential name
   assigned a value with a digit or 20+ characters (the bare word "token:" in prose passes);
 - cloud account IDs and ARNs; identity-pool IDs;
-- IPv4 outside the documentation ranges, and IPv6;
-- email addresses, except `example.*` domains and `no-reply@` / `noreply@` senders;
+- IPv4 and IPv6 addresses, except documentation ranges, loopback and unspecified addresses;
+- email addresses, except `example.*` domains, `no-reply@` / `noreply@` senders, clone addresses
+  and image names;
 - local machine paths: `/Users/<name>/`, `/home/<name>/`, `C:\Users\<name>\` (a bare prefix
   passes);
 - characters of a script other than `docs.language` (for `en`: Han, Hiragana, Katakana, Hangul);
@@ -125,7 +126,7 @@ a branch that edits them takes effect once merged. `isv init` says to commit the
 | d4 | Secret patterns? | Own value-shaped patterns in `checks.py`, plus credential assignments with a value; prose such as "token:" passes | reversible | agent-decided | – |
 | d5 | What counts as "wrong language" for `en`? | Han, Kana, Hangul characters; other non-ASCII (—, →, é) passes | reversible | agent-decided | – |
 | d6 | Exceptions? | Literal strings in `docs.allow`, exact match only; no inline markers | reversible | agent-decided | – |
-| d7 | Which IPs and emails pass? | IPv4 documentation ranges only (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24); every IPv6; `example.*` and no-reply senders | reversible | agent-decided | – |
+| d7 | Which IPs and emails pass? | Documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24, 2001:db8::/32), loopback and unspecified addresses; `example.*`, no-reply senders, `git@host:` clone addresses and image names such as `logo@2x.png` | reversible | agent-decided (revised in slice 1 review) | – |
 | d8 | Does the CLI gate by flow version? | No: ADR 0004 applies through the skills | reversible | agent-decided | – |
 | d9 | How is the brief found? | Git-tracked file under `docs_dir` in the current checkout whose header names the change; `isv trace` uses it too | reversible | agent-decided | – |
 | d10 | Version? | 0.4.0: a new command and a stricter `close` | reversible | agent-decided | – |

@@ -94,37 +94,52 @@ class SurfaceTest(unittest.TestCase):
         self.assertTrue(checks.matches("a/b/test_x.py", ("**/test_*.py",)))
 
 
-# One added line per content class; each must fail on its own line.
-_VIOLATIONS = {
-    "secret": "key AKIA" + "ABCDEFGHIJKLMNOP here",
-    "secret-assignment": "password = hunter2",
-    "url-credential": "postgres://app:s3cretpw@db.internal/app",
-    "url-credential-no-user": "redis://:p4ssw0rd@cache.internal:6379/0",
-    "account-id": "the account 123456789012 owns it",
-    "account-id-sentence-end": "The prod account is 123456789012.",
-    "account-id-in-name": "bucket cdk-hnb659fds-assets-123456789012-us-east-1",
-    "arn": "role arn:aws:iam::123456789012:role/app",
-    "pool-id": "pool ap-southeast-1_AbCdEfGh1",
-    "ipv4": "host 93.184.216.34 on port 8443",
-    "ipv4-sentence-end": "Reach it at 10.1.2.3.",
-    "ipv6": "host 2a00:1450:4001:81b::200e",
-    "email": "write to alice@corp.test",
-    "local-path": "see /Users/alice/dev/notes.md",
-    "script": "decided by \u8001\u5e08",
-    "blocked-word": "Mallory approved it",
-    "blocked-handle": "ping @ops-bot today",
-}
+# One added line per case: the class it must fail with, and the line.
+_VIOLATIONS = (
+    ("secret", "key AKIA" + "ABCDEFGHIJKLMNOP here"),
+    ("secret-assignment", "password = hunter2"),
+    ("secret-assignment", "password = 123456789012"),
+    ("secret-assignment", "password: 4a2b"),
+    ("url-credential", "postgres://app:s3cretpw@db.internal/app"),
+    ("url-credential", "redis://:p4ssw0rd@cache.internal:6379/0"),
+    ("url-credential", "HTTPS://user:pw9xq@host.test/x"),
+    ("account-id", "the account 123456789012 owns it"),
+    ("account-id", "The prod account is 123456789012."),
+    ("account-id", "bucket cdk-hnb659fds-assets-123456789012-us-east-1"),
+    ("account-id", "account:123456789012"),
+    ("arn", "role arn:aws:iam::123456789012:role/app"),
+    ("arn", "bucket arn:aws:s3:::team-assets"),
+    ("account-id", "role arn:aws:iam::123456789012:role/app in account 210987654321"),
+    ("pool-id", "pool ap-southeast-1_AbCdEfGh1"),
+    ("pool-id", "identities ap-southeast-1:0b0b0b0b-1c1c-2d2d-3e3e-4f4f4f4f4f4f"),
+    ("ipv4", "host 93.184.216.34 on port 8443"),
+    ("ipv4", "Reach it at 10.1.2.3."),
+    ("ipv6", "host 2a00:1450:4001:81b::200e"),
+    ("email", "write to alice@corp.test"),
+    ("email", "write to git@corp.test about it"),
+    ("email", "write to user+help@product.test"),
+    ("local-path", "see /Users/alice/dev/notes.md"),
+    ("local-path", "see C:\\Users\\First Last\\work\\notes.md"),
+    ("script", "decided by \u8001\u5e08"),
+    ("script", "rare \U00020bb7 han"),
+    ("script", "jamo \u1100 here"),
+    ("script", "kana \u31f0 here"),
+    ("blocked-word", "Mallory approved it"),
+    ("blocked-word", "ping @ops-bot today"),
+)
 # Each must pass: prose, placeholders, documentation values and allowed strings.
 _CLEAN = (
     "The token: rotated weekly by the platform.",
     "The secret: stored in the secrets manager.",
     "Bare prefixes such as /Users/ and /home/ are fine, as is /Users/<name>/.",
-    "Mail from no-reply@product.test or alice@example.com is fine.",
+    "Mail from no-reply@product.test, alice@example.com or bob@example.edu is fine.",
     "Documentation hosts 192.0.2.10 and 2001:db8::1 are fine; so is 12:30:45.",
+    "Loopback 127.0.0.1 and ::1 identify no host.",
     "Dashes \u2014 arrows \u2192 and caf\u00e9 are fine.",
     "Support lives at help@product.test.",
     "Clone with git@github.com:org/repo.git and see img/logo@2x.png.",
     "The secret: team/staging/DATABASE_URL, the token: GITHUB_DEPLOY_KEY.",
+    "Attach arn:aws:iam::aws:policy/ReadOnlyAccess, an AWS-managed policy.",
 )
 
 
@@ -141,7 +156,7 @@ class DocsContentTest(unittest.TestCase):
         self._git("add", ".")
         self._git("commit", "-q", "-m", "base")
         self._git("checkout", "-q", "-b", "feature")
-        lines = list(_VIOLATIONS.values()) + list(_CLEAN)
+        lines = [line for _, line in _VIOLATIONS] + list(_CLEAN)
         (self.repo / "docs" / "designs" / "new.md").write_text("\n".join(lines) + "\n")
         with (self.repo / "docs" / "designs" / "old.md").open("a") as handle:
             handle.write("clean addition\n")
@@ -166,18 +181,23 @@ class DocsContentTest(unittest.TestCase):
     def _problems(self) -> list[str]:
         return checks.docs_content("main", self.config, self.repo)
 
-    def test_each_class_fails_on_its_line(self) -> None:
+    def test_each_case_fails_with_its_class(self) -> None:
         problems = self._problems()
-        for number, name in enumerate(_VIOLATIONS, start=1):
-            prefix = f"docs/designs/new.md:{number} "
-            self.assertTrue(any(p.startswith(prefix) for p in problems), f"{name}: {problems}")
+        for number, (kind, line) in enumerate(_VIOLATIONS, start=1):
+            prefix = f"docs/designs/new.md:{number} {kind}:"
+            self.assertTrue(any(p.startswith(prefix) for p in problems), f"{line}: {problems}")
+
+    def test_an_arn_is_reported_once(self) -> None:
+        number = [line for _, line in _VIOLATIONS].index("role arn:aws:iam::123456789012:role/app") + 1
+        hits = [p for p in self._problems() if p.startswith(f"docs/designs/new.md:{number} ")]
+        self.assertEqual(len(hits), 1, hits)
 
     def test_clean_lines_pass(self) -> None:
+        problems = self._problems()
         first_clean = len(_VIOLATIONS) + 1
         for offset, line in enumerate(_CLEAN):
             prefix = f"docs/designs/new.md:{first_clean + offset} "
-            hits = [p for p in self._problems() if p.startswith(prefix)]
-            self.assertEqual(hits, [], line)
+            self.assertEqual([p for p in problems if p.startswith(prefix)], [], line)
 
     def test_only_added_lines_in_the_docs_folders(self) -> None:
         problems = self._problems()
@@ -195,6 +215,9 @@ class DocsContentTest(unittest.TestCase):
         self.assertNotIn("hunter2", joined)
         self.assertNotIn("s3cretpw", joined)
         self.assertNotIn("p4ssw0rd", joined)
+        self.assertNotIn("pw9xq", joined)
+        numeric = [i for i, (_, line) in enumerate(_VIOLATIONS, 1) if line == "password = 123456789012"][0]
+        self.assertNotIn(f"docs/designs/new.md:{numeric} account-id", joined)
 
     def test_allow_hides_only_the_listed_string(self) -> None:
         path = self.repo / "docs" / "designs" / "new.md"
@@ -202,7 +225,7 @@ class DocsContentTest(unittest.TestCase):
         self._git("commit", "-qam", "more")
         last = len(_VIOLATIONS) + len(_CLEAN) + 1
         hits = [p for p in self._problems() if p.startswith(f"docs/designs/new.md:{last} ")]
-        self.assertEqual(len(hits), 1)
+        self.assertEqual(len(hits), 1, hits)
         self.assertIn("bob@corp.test", hits[0])
 
     def test_allow_matches_whole_strings_only(self) -> None:
@@ -226,6 +249,25 @@ class DocsContentTest(unittest.TestCase):
         for name in ("\u7b80\u62a5.md:1", "my brief.md:1", "plus.md:3"):
             self.assertIn(f"docs/designs/{name} account-id: 123456789012", problems)
 
+    def test_renames_and_diff_settings_keep_line_numbers(self) -> None:
+        # A renamed file adds nothing; context, big-file and separator settings change nothing.
+        folder = self.repo / "docs" / "designs"
+        self._git("mv", "docs/designs/old.md", "docs/designs/moved.md")
+        text = "".join(f"filler {n}\n" for n in range(30))
+        (folder / "spread.md").write_text(text)
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "spread")
+        lines = text.splitlines()
+        lines[2], lines[25] = "account 123456789012", "ok\u2028 account 123456789013"
+        (folder / "spread.md").write_text("\n".join(lines) + "\n")
+        self._git("commit", "-qam", "edit")
+        self._git("config", "diff.interHunkContext", "30")
+        self._git("config", "core.bigFileThreshold", "1")
+        problems = self._problems()
+        self.assertFalse([p for p in problems if p.startswith("docs/designs/moved.md")], problems)
+        self.assertIn("docs/designs/spread.md:3 account-id: 123456789012", problems)
+        self.assertIn("docs/designs/spread.md:26 account-id: 123456789013", problems)
+
     def test_cli_reports_and_exits_nonzero(self) -> None:
         (self.repo / ".isv").mkdir()
         (self.repo / ".isv" / "config.toml").write_text('[docs]\nlanguage = "en"\n')
@@ -235,7 +277,7 @@ class DocsContentTest(unittest.TestCase):
             cwd=self.repo, capture_output=True, text=True, env=env,
         )
         self.assertEqual(run.returncode, 1)
-        line = list(_VIOLATIONS).index("script") + 1
+        line = [kind for kind, _ in _VIOLATIONS].index("script") + 1
         self.assertIn(f"FAIL docs/designs/new.md:{line} script:", run.stdout)
 
     def test_language_and_words_are_off_unless_configured(self) -> None:
