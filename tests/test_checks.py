@@ -344,6 +344,7 @@ class DocsRecordTest(unittest.TestCase):
         (self.designs / "2026-11-01-foo.md").write_text(_brief("20261101-foo", "closed"))
         # An ADR from before the standard, without naming lines.
         (self.decisions / "0001-old.md").write_text("# 0001. Old\n\nStatus: accepted\n")
+        (self.decisions / "0002-gone.md").write_text("# 0002. Gone\n\nStatus: accepted\nWhy.\nMore.\n")
         self._commit("base")
         self._git("checkout", "-q", "-b", "feature")
         self.config = Config(root=self.repo, adr_dir="docs/decisions")
@@ -379,6 +380,13 @@ class DocsRecordTest(unittest.TestCase):
         self.assertEqual(checks.docs_brief("20261218-foo", self.config, self.repo), [])
         self.assertEqual(checks.find_briefs("20261218-foo", self.config, self.repo), ["docs/designs/2026-12-18-foo.md"])
 
+        # Only committed content counts: the same answer on any machine.
+        (self.designs / "staged.md").write_text(_brief("20261218-staged", "draft"))
+        self._git("add", "docs/designs/staged.md")
+        self.assertTrue(checks.docs_brief("20261218-staged", self.config, self.repo), "staged only")
+        (self.designs / "2026-12-18-foo.md").write_text(_brief("20261218-edited", "draft"))
+        self.assertTrue(checks.docs_brief("20261218-edited", self.config, self.repo), "working tree only")
+
     def test_trace_lists_the_same_brief(self) -> None:
         (self.designs / "2026-12-18-foo.md").write_text(_brief("20261218-foo", "draft"))
         self._commit("brief")
@@ -406,6 +414,7 @@ class DocsRecordTest(unittest.TestCase):
     def test_a_closed_brief_records_its_adr(self) -> None:
         (self.decisions / "0002-other.md").write_text(_adr("20261101-other"))
         (self.decisions / "0003-good.md").write_text(_adr("20261218-adr"))
+        (self.decisions / "0007-out.md").write_text("# 7. D\n\n**Change**: 20261218-out\n**Brief**: b.md\n")
         cases = {
             "no-line": ("20261218-noline", "closed", "Shipped."),
             "bare": ("20261218-bare", "closed", "ADR: none"),
@@ -414,6 +423,12 @@ class DocsRecordTest(unittest.TestCase):
             "reason": ("20261218-reason", "closed", "ADR: none \u2014 reversible; the Decisions table covers it"),
             "adr": ("20261218-adr", "closed", "- ADR: [0003](../decisions/0003-good.md)"),
             "draft": ("20261218-draft", "approved", ""),
+            "empty": ("20261218-adr", "closed", "ADR: ``"),
+            "dated": ("20261218-dated", "Closed (2026-12-20)", "Shipped."),
+            "none-file": ("20261218-nf", "closed", "ADR: none-0001.md"),
+            "bold": ("20261218-adr", "closed", "- **ADR:** docs/decisions/0003-good.md"),
+            "anchor": ("20261218-adr", "closed", "ADR: [0003](../decisions/0003-good.md#decision)"),
+            "bold-out": ("20261218-out", "closed", "ADR: docs/decisions/0007-out.md"),
         }
         for name, args in cases.items():
             (self.designs / f"{name}.md").write_text(_brief(*args))
@@ -421,7 +436,7 @@ class DocsRecordTest(unittest.TestCase):
 
         problems = self._records()
         failing = {name for name in cases if any(p.startswith(f"docs/designs/{name}.md") for p in problems)}
-        self.assertEqual(failing, {"no-line", "bare", "gone", "other"}, problems)
+        self.assertEqual(failing, {"no-line", "bare", "gone", "other", "empty", "dated", "none-file"}, problems)
         self.assertFalse([p for p in problems if "2026-11-01-foo" in p])
         self.assertTrue(all(" adr-record:" in p for p in problems), problems)
 
@@ -431,6 +446,10 @@ class DocsRecordTest(unittest.TestCase):
         (self.decisions / "0004-bare.md").write_text("# 0004. D\n\nNo naming lines.\n")
         (self.decisions / "0005-long.md").write_text(_adr("20261218-long", extra=25))
         (self.decisions / "0006-template.md").write_text(_template("adr"))
+        # An added ADR that git would pair with a deleted one as a rename is still added.
+        self._git("mv", "docs/decisions/0002-gone.md", "docs/decisions/0009-moved.md")
+        with (self.decisions / "0009-moved.md").open("a") as handle:
+            handle.write("One more line.\n")
         # Editing an older ADR (marking it superseded) does not require the new lines.
         with (self.decisions / "0001-old.md").open("a") as handle:
             handle.write("Superseded by 0005.\n")
@@ -439,7 +458,8 @@ class DocsRecordTest(unittest.TestCase):
         problems = self._records()
         self.assertEqual(
             sorted(p.split(" ", 1)[0] for p in problems),
-            ["docs/decisions/0004-bare.md:1", "docs/decisions/0004-bare.md:1"],
+            ["docs/decisions/0004-bare.md:1", "docs/decisions/0004-bare.md:1",
+             "docs/decisions/0009-moved.md:1", "docs/decisions/0009-moved.md:1"],
             problems,
         )
         capped = self._records(Config(root=self.repo, adr_dir="docs/decisions", adr_max_lines=25))

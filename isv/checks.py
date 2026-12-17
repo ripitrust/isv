@@ -302,23 +302,26 @@ _HEADER_LINES = 10  # a brief's "change: … · status: …" line sits near the 
 _ADR_NAMING_LINES = 5
 _OUTCOME = re.compile(r"^##\s+Outcome\b")
 _NEXT_SECTION = re.compile(r"^#{1,2}\s")
-_OUTCOME_ADR = re.compile(r"^\s*(?:[-*]\s+)?ADR:\s*(.*?)\s*$")
-_NONE_WITH_REASON = re.compile(r"none\s*[\u2014\u2013-]+\s*\S", re.IGNORECASE)
-_LINK_TARGET = re.compile(r"\]\(([^)\s]+)\)")
+# A hyphen needs a space before it, so "none-0001.md" is not "none - <reason>".
+_NONE_WITH_REASON = re.compile(r"none(?:\s*[\u2014\u2013]|\s+-+)\s*\S", re.IGNORECASE)
+_LINK_TARGET = re.compile(r"\]\(([^)\s#]+)")
 
 
-def _adr_field(name: str) -> re.Pattern[str]:
-    # "Change: x", "- Change: x" or "- **Change:** x", to fit an existing ADR format.
-    return re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?{name}:(?:\*\*)?\s*(\S.*?)\s*$")
+def _labelled(name: str) -> re.Pattern[str]:
+    # "Name: x", "- Name: x", "- **Name:** x" or "**Name**: x", to fit an existing format.
+    return re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?{name}(?::\*\*|\*\*:|:)\s*(.*?)\s*$")
 
 
-_ADR_FIELDS = {name: _adr_field(name) for name in ("Change", "Brief")}
+_OUTCOME_ADR = _labelled("ADR")
+_ADR_FIELDS = {name: _labelled(name) for name in ("Change", "Brief")}
 
 
 def _head_file(path: str, cwd: Path) -> str | None:
     """A file's text at HEAD, or None when HEAD has no such file."""
-    result = subprocess.run(["git", "cat-file", "blob", f"HEAD:{path}"], cwd=cwd, capture_output=True, check=False)
-    return result.stdout.decode("utf-8", errors="replace") if result.returncode == 0 else None
+    try:
+        return _git_bytes(["cat-file", "blob", f"HEAD:{path}"], cwd).decode("utf-8", errors="replace")
+    except CheckError:
+        return None
 
 
 def _header(text: str) -> dict[str, str]:
@@ -333,37 +336,33 @@ def _header(text: str) -> dict[str, str]:
 def _field(text: str, name: str) -> str:
     """The value of an ADR's naming field within its first lines, or ""."""
     for line in text.split("\n")[:_ADR_NAMING_LINES]:
-        if match := _ADR_FIELDS[name].match(line):
+        if (match := _ADR_FIELDS[name].match(line)) and match.group(1):
             return match.group(1)
     return ""
 
 
 def find_briefs(change: str, config: Config, cwd: Path) -> list[str]:
-    """Git-tracked files under ``docs_dir`` whose header names ``change``; never by file name, as an
-    older change may share the slug."""
-    listed = _git_text(["ls-files", "-z", "--", f":(top){config.docs_dir}"], cwd).split("\0")
-    found = []
-    for path in listed:
-        if not path.endswith(".md"):
-            continue
-        try:
-            text = (cwd / path).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue  # tracked but deleted from the working tree
-        if _header(text).get("change") == change:
-            found.append(path)
-    return found
+    """Files under ``docs_dir`` committed at HEAD whose header names ``change``: never by file name,
+    as an older change may share the slug, and never from the working tree, so every machine
+    gives the same answer."""
+    listed = _git_text(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", "--",
+                        config.docs_dir], cwd).split("\0")
+    return [
+        path for path in listed
+        if path.endswith(".md") and _header(_head_file(path, cwd) or "").get("change") == change
+    ]
 
 
 def docs_brief(change: str, config: Config, cwd: Path) -> list[str]:
     if find_briefs(change, config, cwd):
         return []
-    return [f'{config.docs_dir} no-brief: no git-tracked file there has the header "change: {change}"']
+    return [f'{config.docs_dir} no-brief: no file committed there has the header "change: {change}"']
 
 
 def _changed(start: str, folder: str, kinds: str, cwd: Path) -> list[str]:
-    """Markdown files under ``folder`` the branch changed, by --diff-filter ``kinds``."""
-    listed = _git_text(["diff", "-z", "--name-only", "-M", f"--diff-filter={kinds}", start, "HEAD",
+    """Markdown files under ``folder`` the branch changed, by --diff-filter ``kinds``; a file git
+    would pair with a deleted one as a rename still counts as added."""
+    listed = _git_text(["diff", "-z", "--name-only", "--no-renames", f"--diff-filter={kinds}", start, "HEAD",
                         "--", f":(top){folder}"], cwd).split("\0")
     return [path for path in listed if path.endswith(".md")]
 
@@ -372,7 +371,7 @@ def _adr_target(value: str, brief: str, cwd: Path) -> tuple[str, str | None]:
     """(path, text at HEAD) of an Outcome's ADR reference: a path, `path` or [label](path), read
     from the repository root or from the brief's folder."""
     link = _LINK_TARGET.search(value)
-    path = link.group(1) if link else value.strip("`").split()[0].strip("`")
+    path = link.group(1) if link else value.strip("`").split()[0].strip("`").split("#")[0]
     for candidate in (path.lstrip("/"), posixpath.normpath(posixpath.join(posixpath.dirname(brief), path))):
         text = _head_file(candidate, cwd)
         if text is not None:
@@ -396,7 +395,7 @@ def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
             if not _NONE_WITH_REASON.match(value):
                 problems.append(f'{brief}:{number} adr-record: "ADR: none" needs a reason: "ADR: none \u2014 <reason>"')
             continue
-        if not value:
+        if not value.strip("` "):
             problems.append(f"{brief}:{number} adr-record: ADR line names no file")
             continue
         path, adr = _adr_target(value, brief, cwd)
@@ -431,7 +430,7 @@ def docs_records(base: str, config: Config, cwd: Path) -> list[str]:
     problems: list[str] = []
     for brief in _changed(start, config.docs_dir, "d", cwd):
         text = _head_file(brief, cwd) or ""
-        if _header(text).get("status") == "closed":
+        if _header(text).get("status", "").lower().startswith("closed"):
             problems += _record_problems(brief, text, cwd)
     for adr in _changed(start, config.adr_dir, "A", cwd):
         problems += _shape_problems(adr, _head_file(adr, cwd) or "", config.adr_max_lines)
