@@ -188,8 +188,8 @@ adr`), #29 (skills, `init`, docs, release). Every check ran and passed: A1, A6 i
 `tests/test_skills.py`; A2–A5 in `tests/test_checks.py`, each with its named mutation red; A7
 `docs: ok` on each slice; A8 on ten pilot repositories, 2,103 hits, every class from the problem
 scan found, 5 false positives (0.2%; 8% of the pattern classes), counts in #29.
-Deviations: d7 widened in review, since those values name no host or person (loopback, the IPv6
-documentation range, clone addresses, image names); the ADR line takes a plain path, as link parsing
+Deviations: d7 widened in review: loopback and the IPv6 documentation range name no real host,
+and clone addresses and image names are not email addresses; the ADR line takes a plain path, as link parsing
 failed review after review; A8's three scanner fixes removed five false-positive hits. #27 ran five
 review rounds and #28 three, by the human's choice; each one's last fix merged unreviewed.
 Follow-up: rollout per repository (commit each config, `[docs]` section, align host instructions).
