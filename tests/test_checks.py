@@ -368,6 +368,10 @@ class DocsRecordTest(unittest.TestCase):
         self.assertIn("no-brief", missing[0])
         # An older brief with the same slug names another change.
         self.assertEqual(checks.find_briefs("20261218-foo", self.config, self.repo), [])
+        # A fenced example of the header line is not a brief.
+        (self.designs / "README.md").write_text("# Briefs\n\n```\nchange: 20261218-foo \u00b7 tier: T2\n```\n")
+        self._commit("readme")
+        self.assertEqual(checks.find_briefs("20261218-foo", self.config, self.repo), [])
 
         (self.designs / "2026-12-18-foo.md").write_text(_brief("20261218-foo", "draft"))
         self.assertTrue(checks.docs_brief("20261218-foo", self.config, self.repo), "untracked")
@@ -415,6 +419,8 @@ class DocsRecordTest(unittest.TestCase):
         (self.decisions / "0002-other.md").write_text(_adr("20261101-other"))
         (self.decisions / "0003-good.md").write_text(_adr("20261218-adr"))
         (self.decisions / "0007-out.md").write_text("# 7. D\n\n**Change**: 20261218-out\n**Brief**: b.md\n")
+        (self.designs / "none-0003.md").write_text(_adr("20261218-adr"))
+        (self.decisions / "0003 good.md").write_text(_adr("20261218-adr"))
         cases = {
             "no-line": ("20261218-noline", "closed", "Shipped."),
             "bare": ("20261218-bare", "closed", "ADR: none"),
@@ -429,6 +435,12 @@ class DocsRecordTest(unittest.TestCase):
             "bold": ("20261218-adr", "closed", "- **ADR:** docs/decisions/0003-good.md"),
             "anchor": ("20261218-adr", "closed", "ADR: [0003](../decisions/0003-good.md#decision)"),
             "bold-out": ("20261218-out", "closed", "ADR: docs/decisions/0007-out.md"),
+            "dashes": ("20261218-dashes", "closed", "ADR: none --"),
+            "none-path": ("20261218-adr", "closed", "ADR: none-0003.md"),
+            "later-link": ("20261218-adr", "closed", "ADR: missing.md (see [0003](../decisions/0003-good.md))"),
+            "spaced": ("20261218-adr", "closed", "ADR: `docs/decisions/0003 good.md`"),
+            "tab": ("20261218-tab", "closed", "ADR: `\t`"),
+            "leak": ("20261218-leak", "closed", "ADR: https://u:pw9zz@host.test/a.md"),
         }
         for name, args in cases.items():
             (self.designs / f"{name}.md").write_text(_brief(*args))
@@ -436,7 +448,13 @@ class DocsRecordTest(unittest.TestCase):
 
         problems = self._records()
         failing = {name for name in cases if any(p.startswith(f"docs/designs/{name}.md") for p in problems)}
-        self.assertEqual(failing, {"no-line", "bare", "gone", "other", "empty", "dated", "none-file"}, problems)
+        self.assertEqual(
+            failing,
+            {"no-line", "bare", "gone", "other", "empty", "dated", "none-file", "dashes", "later-link", "tab", "leak"},
+            problems,
+        )
+        self.assertNotIn("pw9zz", "\n".join(problems))
+        self.assertIn("docs/designs/tab.md:6 adr-record: the ADR line names no file", problems)
         self.assertFalse([p for p in problems if "2026-11-01-foo" in p])
         self.assertTrue(all(" adr-record:" in p for p in problems), problems)
 
@@ -446,6 +464,9 @@ class DocsRecordTest(unittest.TestCase):
         (self.decisions / "0004-bare.md").write_text("# 0004. D\n\nNo naming lines.\n")
         (self.decisions / "0005-long.md").write_text(_adr("20261218-long", extra=25))
         (self.decisions / "0006-template.md").write_text(_template("adr"))
+        (self.decisions / "0010-late.md").write_text("# 10. D\n\n- **Status:** accepted\n\nContext.\n- **Change:** x\n- **Brief:** y\n")
+        # 25 lines, one of them holding U+2028 as content.
+        (self.decisions / "0011-sep.md").write_text(_adr("20261218-sep", extra=19) + "a\u2028b\n")
         # An added ADR that git would pair with a deleted one as a rename is still added.
         self._git("mv", "docs/decisions/0002-gone.md", "docs/decisions/0009-moved.md")
         with (self.decisions / "0009-moved.md").open("a") as handle:
@@ -459,12 +480,13 @@ class DocsRecordTest(unittest.TestCase):
         self.assertEqual(
             sorted(p.split(" ", 1)[0] for p in problems),
             ["docs/decisions/0004-bare.md:1", "docs/decisions/0004-bare.md:1",
-             "docs/decisions/0009-moved.md:1", "docs/decisions/0009-moved.md:1"],
+             "docs/decisions/0009-moved.md:1", "docs/decisions/0009-moved.md:1",
+             "docs/decisions/0010-late.md:1", "docs/decisions/0010-late.md:1"],
             problems,
         )
         capped = self._records(Config(root=self.repo, adr_dir="docs/decisions", adr_max_lines=25))
         self.assertEqual([p for p in capped if "0005-long" in p], ["docs/decisions/0005-long.md:26 adr-shape: 30 lines, over docs.adr_max_lines = 25"])
-        self.assertFalse([p for p in capped if "0006-template" in p])
+        self.assertFalse([p for p in capped if "0006-template" in p or "0011-sep" in p])
         self.assertLessEqual(len(_template("adr").splitlines()), 25)
 
 

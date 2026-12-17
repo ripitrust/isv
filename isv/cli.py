@@ -270,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
     chk.add_argument("what", choices=("pr-body", "surface", "risk", "docs"))
     chk.add_argument("--body-file", default="-", help="PR body file, or - for stdin")
     chk.add_argument("--base", default="origin/main", help="base ref for diff-based checks")
-    chk.add_argument("--change", help="docs: also require a tracked brief naming this change")
+    chk.add_argument("--change", help="docs: also require a brief committed at HEAD naming this change")
     chk.set_defaults(func=cmd_check)
 
     tpl = sub.add_parser("template", help="print a template")

@@ -302,9 +302,12 @@ _HEADER_LINES = 10  # a brief's "change: … · status: …" line sits near the 
 _ADR_NAMING_LINES = 5
 _OUTCOME = re.compile(r"^##\s+Outcome\b")
 _NEXT_SECTION = re.compile(r"^#{1,2}\s")
-# A hyphen needs a space before it, so "none-0001.md" is not "none - <reason>".
-_NONE_WITH_REASON = re.compile(r"none(?:\s*[\u2014\u2013]|\s+-+)\s*\S", re.IGNORECASE)
-_LINK_TARGET = re.compile(r"\]\(([^)\s#]+)")
+# "none" as a word: "none-0001.md" is a file name. A reason is more than dashes: "none --" has none.
+_NONE = re.compile(r"none(?=\s|[\u2014\u2013]|$)", re.IGNORECASE)
+_NONE_WITH_REASON = re.compile(r"none(?:\s*[\u2014\u2013]|\s+-+)\s*[^\s\u2014\u2013-]", re.IGNORECASE)
+# The whole value is one reference: [label](path#anchor), `path`, or a bare path.
+_LINK_TARGET = re.compile(r"^\[[^\]]*\]\(([^)#]+)")
+_QUOTED = re.compile(r"^`([^`]*)`")
 
 
 def _labelled(name: str) -> re.Pattern[str]:
@@ -319,14 +322,17 @@ _ADR_FIELDS = {name: _labelled(name) for name in ("Change", "Brief")}
 def _head_file(path: str, cwd: Path) -> str | None:
     """A file's text at HEAD, or None when HEAD has no such file."""
     try:
-        return _git_bytes(["cat-file", "blob", f"HEAD:{path}"], cwd).decode("utf-8", errors="replace")
+        return _git_text(["cat-file", "blob", f"HEAD:{path}"], cwd)
     except CheckError:
         return None
 
 
 def _header(text: str) -> dict[str, str]:
-    """Fields of a brief's header line: "change: <id> · tier: T2 · status: closed · …"."""
+    """Fields of a brief's header line: "change: <id> · tier: T2 · status: closed · …", above any
+    code fence or section, so an example of the line in a README is not a header."""
     for line in text.split("\n")[:_HEADER_LINES]:
+        if line.startswith(("```", "~~~", "## ")):
+            return {}
         if not line.startswith("change:"):
             continue
         return {key.strip(): value.strip() for key, _, value in (p.partition(":") for p in line.split("\u00b7"))}
@@ -367,16 +373,20 @@ def _changed(start: str, folder: str, kinds: str, cwd: Path) -> list[str]:
     return [path for path in listed if path.endswith(".md")]
 
 
-def _adr_target(value: str, brief: str, cwd: Path) -> tuple[str, str | None]:
-    """(path, text at HEAD) of an Outcome's ADR reference: a path, `path` or [label](path), read
-    from the repository root or from the brief's folder."""
-    link = _LINK_TARGET.search(value)
-    path = link.group(1) if link else value.strip("`").split()[0].strip("`").split("#")[0]
+def _adr_path(value: str) -> str:
+    """The path in an Outcome's ADR reference, or "" when it names none."""
+    if match := _LINK_TARGET.match(value) or _QUOTED.match(value):
+        return match.group(1).strip()
+    return value.split()[0].split("#")[0] if value.split() else ""
+
+
+def _adr_text(path: str, brief: str, cwd: Path) -> str | None:
+    """The ADR's text at HEAD, read from the repository root or from the brief's folder."""
     for candidate in (path.lstrip("/"), posixpath.normpath(posixpath.join(posixpath.dirname(brief), path))):
         text = _head_file(candidate, cwd)
         if text is not None:
-            return candidate, text
-    return path, None
+            return text
+    return None
 
 
 def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
@@ -389,22 +399,24 @@ def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
     if not entries:
         return [f'{brief} adr-record: closed brief has no "ADR: <path>" or "ADR: none \u2014 <reason>" line under Outcome']
 
+    # Messages never repeat the line's text: the content scan reports (and masks) what is in it.
     problems = []
     for number, value in entries:
-        if value.lower().startswith("none"):
+        where = f"{brief}:{number} adr-record:"
+        if _NONE.match(value):
             if not _NONE_WITH_REASON.match(value):
-                problems.append(f'{brief}:{number} adr-record: "ADR: none" needs a reason: "ADR: none \u2014 <reason>"')
+                problems.append(f'{where} "ADR: none" needs a reason: "ADR: none \u2014 <reason>"')
             continue
-        if not value.strip("` "):
-            problems.append(f"{brief}:{number} adr-record: ADR line names no file")
+        path = _adr_path(value)
+        if not path:
+            problems.append(f"{where} the ADR line names no file")
             continue
-        path, adr = _adr_target(value, brief, cwd)
+        adr = _adr_text(path, brief, cwd)
         if adr is None:
-            problems.append(f"{brief}:{number} adr-record: {path} does not exist at HEAD")
+            problems.append(f"{where} the ADR it names does not exist at HEAD")
             continue
-        named = _field(adr, "Change")
-        if change not in re.split(r"[\s,]+", named):
-            problems.append(f"{brief}:{number} adr-record: {path} names change {named or '(none)'}, not {change}")
+        if change not in re.split(r"[\s,]+", _field(adr, "Change")):
+            problems.append(f'{where} the ADR it names has no "Change: {change}" line')
     return problems
 
 
@@ -413,7 +425,7 @@ def _shape_problems(adr: str, text: str, cap: int) -> list[str]:
         f'{adr}:1 adr-shape: no "{name}:" line in the first {_ADR_NAMING_LINES} lines'
         for name in _ADR_FIELDS if not _field(text, name)
     ]
-    count = len(text.splitlines())
+    count = len(text.rstrip("\n").split("\n"))  # U+2028 and friends are content, not line ends
     if cap and count > cap:
         problems.append(f"{adr}:{cap + 1} adr-shape: {count} lines, over docs.adr_max_lines = {cap}")
     return problems
