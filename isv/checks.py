@@ -306,7 +306,8 @@ _NEXT_SECTION = re.compile(r"^#{1,2}\s")
 _NONE = re.compile(r"none(?=\s|[\u2014\u2013]|$)", re.IGNORECASE)
 _NONE_WITH_REASON = re.compile(r"none(?:\s*[\u2014\u2013]|\s+-+)\s*[^\s\u2014\u2013-]", re.IGNORECASE)
 # The whole value is one reference: [label](path#anchor), `path`, or a bare path.
-_LINK_TARGET = re.compile(r"^\[[^\]]*\]\(([^)#]+)")
+_LINK_TARGET = re.compile(r"^\[[^\]]*\]\(\s*<?([^\s)#>]+)")  # a title or anchor after the path is not part of it
+_FENCE = re.compile(r"^\s*(?:```|~~~)")
 _QUOTED = re.compile(r"^`([^`]*)`")
 
 
@@ -331,7 +332,7 @@ def _header(text: str) -> dict[str, str]:
     """Fields of a brief's header line: "change: <id> · tier: T2 · status: closed · …", above any
     code fence or section, so an example of the line in a README is not a header."""
     for line in text.split("\n")[:_HEADER_LINES]:
-        if line.startswith(("```", "~~~", "## ")):
+        if _FENCE.match(line) or line.startswith("## "):
             return {}
         if not line.startswith("change:"):
             continue
@@ -395,7 +396,13 @@ def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
     lines = text.split("\n")
     start = next((n for n, line in enumerate(lines) if _OUTCOME.match(line)), len(lines))
     end = next((n for n in range(start + 1, len(lines)) if _NEXT_SECTION.match(lines[n])), len(lines))
-    entries = [(n + 1, m.group(1)) for n in range(start + 1, end) if (m := _OUTCOME_ADR.match(lines[n]))]
+    entries = []
+    fenced = False
+    for n in range(start + 1, end):
+        if _FENCE.match(lines[n]):
+            fenced = not fenced  # an example inside a code block is not the record
+        elif not fenced and (match := _OUTCOME_ADR.match(lines[n])):
+            entries.append((n + 1, match.group(1)))
     if not entries:
         return [f'{brief} adr-record: closed brief has no "ADR: <path>" or "ADR: none \u2014 <reason>" line under Outcome']
 
@@ -416,7 +423,7 @@ def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
             problems.append(f"{where} the ADR it names does not exist at HEAD")
             continue
         if change not in re.split(r"[\s,]+", _field(adr, "Change")):
-            problems.append(f'{where} the ADR it names has no "Change: {change}" line')
+            problems.append(f'{where} the ADR it names does not name this change on its "Change:" line')
     return problems
 
 
@@ -425,7 +432,8 @@ def _shape_problems(adr: str, text: str, cap: int) -> list[str]:
         f'{adr}:1 adr-shape: no "{name}:" line in the first {_ADR_NAMING_LINES} lines'
         for name in _ADR_FIELDS if not _field(text, name)
     ]
-    count = len(text.rstrip("\n").split("\n"))  # U+2028 and friends are content, not line ends
+    # Only "\n" ends a line (U+2028 is content); a final newline does not start another.
+    count = len(text.removesuffix("\n").split("\n"))
     if cap and count > cap:
         problems.append(f"{adr}:{cap + 1} adr-shape: {count} lines, over docs.adr_max_lines = {cap}")
     return problems
