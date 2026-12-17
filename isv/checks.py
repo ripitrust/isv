@@ -178,11 +178,12 @@ _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
     # folders may contain spaces.
     ("local-path", re.compile(r"/(?:Users|home)/(?![<{$])[^/\s]+/|[A-Za-z]:\\Users\\(?![<{$])[^\\\n]+?\\")),
 )
-# Scripts that are not English, for docs.language = "en": Han (radicals, strokes, extensions),
+# Scripts that are not English, for docs.language = "en": Han (radicals, strokes, extensions and
+# the Han characters among CJK symbols, such as U+3007),
 # Kana (with half-width and supplements) and Hangul (jamo, syllables, half-width).
 _NOT_ENGLISH = re.compile(
-    "[\u1100-\u11ff\u2e80-\u2fdf\u3040-\u30ff\u3130-\u318f\u31c0-\u31ff\u3400-\u4dbf"
-    "\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff65-\uffdc"
+    "[\u1100-\u11ff\u2e80-\u2fdf\u3005-\u3007\u3021-\u3029\u3038-\u303b\u3040-\u30ff"
+    "\u3130-\u318f\u31c0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff65-\uffdc"
     "\U0001b000-\U0001b16f\U00020000-\U0003ffff]"
 )
 _LANGUAGES = frozenset({"", "en"})
@@ -198,6 +199,9 @@ _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _DIFF = [
     "-c", "core.quotePath=false", "-c", "core.bigFileThreshold=2g",
     "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0", "--inter-hunk-context=0",
+    # A "-diff" attribute must not turn a document into "Binary files differ"; undecodable
+    # bytes are replaced (`_git_text`), so binary assets cannot abort the scan.
+    "--text",
 ]
 
 

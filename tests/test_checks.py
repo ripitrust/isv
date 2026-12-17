@@ -130,6 +130,7 @@ _VIOLATIONS = (
     ("script", "jamo \u1100 here"),
     ("script", "kana \u31f0 here"),
     ("script", "kana \U0001b001 here"),
+    ("script", "Owner: \u3007\u3007"),
     ("blocked-word", "Mallory approved it"),
     ("blocked-word", "ping @ops-bot today"),
 )
@@ -275,6 +276,12 @@ class DocsContentTest(unittest.TestCase):
         self.assertFalse([p for p in problems if p.startswith("docs/designs/moved.md")], problems)
         self.assertIn("docs/designs/spread.md:3 account-id: 123456789012", problems)
         self.assertIn("docs/designs/spread.md:26 account-id: 123456789013", problems)
+
+    def test_a_no_diff_attribute_does_not_hide_a_document(self) -> None:
+        (self.repo / ".gitattributes").write_text("*.md -diff\n")
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "attributes")
+        self.assertIn("docs/designs/new.md:1 secret: AKIA\u2026", self._problems())
 
     def test_binary_files_and_carriage_returns(self) -> None:
         # A binary asset is skipped, not fatal; a bare CR inside a line hides nothing.
