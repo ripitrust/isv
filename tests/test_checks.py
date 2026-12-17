@@ -286,7 +286,8 @@ class DocsContentTest(unittest.TestCase):
     def test_binary_files_and_carriage_returns(self) -> None:
         # A binary asset is skipped, not fatal; a bare CR inside a line hides nothing.
         folder = self.repo / "docs" / "designs"
-        (folder / "logo.png").write_bytes(bytes(range(256)) + b"\x89PNG\xff\xfe")
+        # A PNG header whose bytes decode to a Han character.
+        (folder / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\n" + "\u6295".encode() + b"\n")
         (folder / "cr.md").write_bytes(b"ok\rnote account 123456789012\n")
         # A copy whose source stays is new content: every line of it is scanned.
         (folder / "copy.md").write_text((folder / "old.md").read_text())
@@ -297,6 +298,7 @@ class DocsContentTest(unittest.TestCase):
         self.assertIn("docs/designs/cr.md:1 account-id: 123456789012", problems)
         self.assertIn("docs/designs/copy.md:1 account-id: 999999999999", problems)
         self.assertIn("docs/designs/latin.md:1 account-id: 123456789015", problems)
+        self.assertFalse([p for p in problems if p.startswith("docs/designs/logo.png")], problems)
 
     def test_cli_reports_and_exits_nonzero(self) -> None:
         (self.repo / ".isv").mkdir()

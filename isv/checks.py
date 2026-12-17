@@ -194,13 +194,14 @@ _DOC_NETWORKS = tuple(ipaddress.ip_network(n) for n in (
 _NO_REPLY = frozenset({"no-reply", "noreply"})
 _FILE_SUFFIXES = frozenset({"png", "jpg", "jpeg", "gif", "svg", "webp"})  # logo@2x.png
 _EXAMPLE_DOMAIN = re.compile(r"(^|\.)example(\.[a-z]+)*$")
+_BINARY_PROBE = 8000
 _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # Fixed diff options, so a user's diff config cannot change what is parsed.
 _DIFF = [
     "-c", "core.quotePath=false", "-c", "core.bigFileThreshold=2g",
     "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0", "--inter-hunk-context=0",
-    # A "-diff" attribute must not turn a document into "Binary files differ"; undecodable
-    # bytes are replaced (`_git_text`), so binary assets cannot abort the scan.
+    # A "-diff" attribute must not turn a document into "Binary files differ"; binary assets are
+    # skipped by content instead (`_is_binary`).
     "--text",
 ]
 
@@ -225,8 +226,7 @@ def _keep(kind: str, text: str) -> bool:
     return True
 
 
-def _git_text(args: list[str], cwd: Path) -> str:
-    """``_git`` without newline translation (a bare CR stays inside its line) or decode errors."""
+def _git_bytes(args: list[str], cwd: Path) -> bytes:
     try:
         result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
     except FileNotFoundError:
@@ -234,7 +234,17 @@ def _git_text(args: list[str], cwd: Path) -> str:
     if result.returncode != 0:
         reason = result.stderr.decode(errors="replace").strip() or "failed"
         raise CheckError(f"git {' '.join(args)}: {reason.splitlines()[0]} (check --base)")
-    return result.stdout.decode("utf-8", errors="replace")
+    return result.stdout
+
+
+def _git_text(args: list[str], cwd: Path) -> str:
+    """``_git`` without newline translation (a bare CR stays inside its line) or decode errors."""
+    return _git_bytes(args, cwd).decode("utf-8", errors="replace")
+
+
+def _is_binary(path: str, cwd: Path) -> bool:
+    """Git's own test, on content rather than attributes: a NUL byte in the first 8000 bytes."""
+    return b"\0" in _git_bytes(["cat-file", "blob", f"HEAD:{path}"], cwd)[:_BINARY_PROBE]
 
 
 def _hunk_lines(diff: str) -> list[tuple[int, str]]:
@@ -269,14 +279,16 @@ def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, in
     index = 0
     while index < len(listed) - 1:
         status = listed[index]
-        if status.startswith("R"):
-            source, path = listed[index + 1], listed[index + 2]
+        renamed = status.startswith("R")
+        path = listed[index + 2] if renamed else listed[index + 1]
+        index += 3 if renamed else 2
+        if _is_binary(path, cwd):
+            continue
+        if renamed:
+            source = listed[index - 2]
             diff = _git_text([*_DIFF, f"{start}:{source}", f"HEAD:{path}"], cwd)
-            index += 3
         else:
-            path = listed[index + 1]
             diff = _git_text([*_DIFF, start, "HEAD", "--", f":(top,literal){path}"], cwd)
-            index += 2
         added += [(path, number, text) for number, text in _hunk_lines(diff)]
     return added
 
