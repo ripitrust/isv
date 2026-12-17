@@ -421,29 +421,34 @@ class DocsRecordTest(unittest.TestCase):
         (self.decisions / "0007-out.md").write_text("# 7. D\n\n**Change**: 20261218-out\n**Brief**: b.md\n")
         (self.designs / "none-0003.md").write_text(_adr("20261218-adr"))
         (self.decisions / "0003 good.md").write_text(_adr("20261218-adr"))
+        (self.decisions / "0003(v2).md").write_text(_adr("20261218-adr"))
         cases = {
             "no-line": ("20261218-noline", "closed", "Shipped."),
             "bare": ("20261218-bare", "closed", "ADR: none"),
             "gone": ("20261218-gone", "closed", "ADR: docs/decisions/0009-gone.md"),
             "other": ("20261218-other", "closed", "ADR: `docs/decisions/0002-other.md`"),
             "reason": ("20261218-reason", "closed", "ADR: none \u2014 reversible; the Decisions table covers it"),
-            "adr": ("20261218-adr", "closed", "- ADR: [0003](../decisions/0003-good.md)"),
+            "adr": ("20261218-adr", "closed", "- ADR: ../decisions/0003-good.md"),
             "draft": ("20261218-draft", "approved", ""),
             "empty": ("20261218-adr", "closed", "ADR: ``"),
             "dated": ("20261218-dated", "Closed (2026-12-20)", "Shipped."),
             "none-file": ("20261218-nf", "closed", "ADR: none-0001.md"),
             "bold": ("20261218-adr", "closed", "- **ADR:** docs/decisions/0003-good.md"),
-            "anchor": ("20261218-adr", "closed", "ADR: [0003](../decisions/0003-good.md#decision)"),
             "bold-out": ("20261218-out", "closed", "ADR: docs/decisions/0007-out.md"),
             "dashes": ("20261218-dashes", "closed", "ADR: none --"),
             "none-path": ("20261218-adr", "closed", "ADR: none-0003.md"),
-            "later-link": ("20261218-adr", "closed", "ADR: missing.md (see [0003](../decisions/0003-good.md))"),
+            "later-link": ("20261218-adr", "closed", "ADR: missing.md (see ../decisions/0003-good.md)"),
             "spaced": ("20261218-adr", "closed", "ADR: `docs/decisions/0003 good.md`"),
             "tab": ("20261218-tab", "closed", "ADR: `\t`"),
             "leak": ("20261218-leak", "closed", "ADR: https://u:pw9zz@host.test/a.md"),
             "id-leak": ("password=pw8zz1", "closed", "ADR: docs/decisions/0002-other.md"),
-            "titled": ("20261218-adr", "closed", 'ADR: [0003](../decisions/0003-good.md "Decision")'),
+            "linked": ("20261218-adr", "closed", "ADR: [0003](../decisions/0003-good.md)"),
             "fenced": ("20261218-fenced", "closed", "```\nADR: none \u2014 example\n```"),
+            "nested": ("20261218-nested", "closed", "~~~~\n~~~\nADR: none \u2014 example\n~~~\n~~~~"),
+            "mixed": ("20261218-mixed", "closed", "```\n~~~\nADR: none \u2014 example\n```"),
+            "trailing": ("20261218-trailing", "closed", "```\n``` not closed\nADR: none \u2014 example\n```"),
+            "after": ("20261218-adr", "closed", "````\n```\n````\nADR: docs/decisions/0003-good.md"),
+            "parens": ("20261218-adr", "closed", "ADR: docs/decisions/0003(v2).md"),
         }
         for name, args in cases.items():
             (self.designs / f"{name}.md").write_text(_brief(*args))
@@ -454,7 +459,7 @@ class DocsRecordTest(unittest.TestCase):
         self.assertEqual(
             failing,
             {"no-line", "bare", "gone", "other", "empty", "dated", "none-file", "dashes", "later-link", "tab", "leak",
-             "id-leak", "fenced"},
+             "id-leak", "fenced", "nested", "linked", "mixed", "trailing"},
             problems,
         )
         self.assertNotIn("pw9zz", "\n".join(problems))

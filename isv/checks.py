@@ -305,10 +305,10 @@ _NEXT_SECTION = re.compile(r"^#{1,2}\s")
 # "none" as a word: "none-0001.md" is a file name. A reason is more than dashes: "none --" has none.
 _NONE = re.compile(r"none(?=\s|[\u2014\u2013]|$)", re.IGNORECASE)
 _NONE_WITH_REASON = re.compile(r"none(?:\s*[\u2014\u2013]|\s+-+)\s*[^\s\u2014\u2013-]", re.IGNORECASE)
-# The whole value is one reference: [label](path#anchor), `path`, or a bare path.
-_LINK_TARGET = re.compile(r"^\[[^\]]*\]\(\s*<?([^\s)#>]+)")  # a title or anchor after the path is not part of it
-_FENCE = re.compile(r"^\s*(?:```|~~~)")
+# The ADR reference is a plain path, or `a path` when it holds spaces; links are not parsed.
 _QUOTED = re.compile(r"^`([^`]*)`")
+# A code fence (CommonMark): it closes on the same character, at least as many, and nothing else.
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
 def _labelled(name: str) -> re.Pattern[str]:
@@ -376,9 +376,9 @@ def _changed(start: str, folder: str, kinds: str, cwd: Path) -> list[str]:
 
 def _adr_path(value: str) -> str:
     """The path in an Outcome's ADR reference, or "" when it names none."""
-    if match := _LINK_TARGET.match(value) or _QUOTED.match(value):
+    if match := _QUOTED.match(value):
         return match.group(1).strip()
-    return value.split()[0].split("#")[0] if value.split() else ""
+    return value.split()[0] if value.split() else ""
 
 
 def _adr_text(path: str, brief: str, cwd: Path) -> str | None:
@@ -390,18 +390,29 @@ def _adr_text(path: str, brief: str, cwd: Path) -> str | None:
     return None
 
 
+def _closes(line: str, fence: str) -> bool:
+    # Only the fence's own character, at least as many, and nothing else on the line.
+    match = _FENCE.match(line)
+    return bool(match) and len(match.group(1)) >= len(fence) and not line.strip().strip(fence[0])
+
+
 def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
     """A closed brief's Outcome must say which ADR records the change, or why none does."""
     change = _header(text).get("change", "")
     lines = text.split("\n")
     start = next((n for n, line in enumerate(lines) if _OUTCOME.match(line)), len(lines))
     end = next((n for n in range(start + 1, len(lines)) if _NEXT_SECTION.match(lines[n])), len(lines))
+    # An example inside a code block is not the record.
     entries = []
-    fenced = False
+    fence = ""
     for n in range(start + 1, end):
-        if _FENCE.match(lines[n]):
-            fenced = not fenced  # an example inside a code block is not the record
-        elif not fenced and (match := _OUTCOME_ADR.match(lines[n])):
+        line = lines[n]
+        if fence:
+            fence = "" if _closes(line, fence) else fence
+            continue
+        if opening := _FENCE.match(line):
+            fence = opening.group(1)
+        elif match := _OUTCOME_ADR.match(line):
             entries.append((n + 1, match.group(1)))
     if not entries:
         return [f'{brief} adr-record: closed brief has no "ADR: <path>" or "ADR: none \u2014 <reason>" line under Outcome']
