@@ -1,10 +1,15 @@
 """The skills are the only writers of most events: an event no skill logs leaves its metric empty."""
 
+import io
+import os
 import re
+import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
-from isv import events
+from isv import cli, events
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 # Recorded by humans through `isv note`, not by a skill.
@@ -34,6 +39,52 @@ class DecisionCardTest(unittest.TestCase):
         self.assertIn("show the same card again", text)
         self.assertIn("An explanation is not a teach-back", text)
         self.assertIn("stays open", text)
+
+
+def _flat(path: Path) -> str:
+    # Collapse line wraps, so re-wrapping the prose never breaks a check.
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+class DocsStandardTest(unittest.TestCase):
+    """A1, A6: briefs are written and checked where everyone can see them."""
+
+    def test_frame_writes_the_brief_only_under_docs_dir(self) -> None:
+        text = _flat(SKILLS / "frame" / "SKILL.md")
+        self.assertIn("only under `docs_dir`, even when host or project instructions put documents elsewhere", text)
+        self.assertIn("committed in the change's first pull request", text)
+
+    def test_init_and_readme_say_to_commit_the_config(self) -> None:
+        readme = _flat(SKILLS.parent / "README.md")
+        self.assertIn("Commit `.isv/config.toml`", readme)
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "-q"], cwd=folder, check=True)
+            cwd = Path.cwd()
+            os.chdir(folder)
+            try:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    cli.main(["init"])
+            finally:
+                os.chdir(cwd)
+        self.assertIn("commit .isv/config.toml", out.getvalue())
+
+    def test_slice_runs_the_docs_check_in_every_mode(self) -> None:
+        text = _flat(SKILLS / "slice" / "SKILL.md")
+        cut, _, rest = text.partition("## build")
+        build, _, close = rest.partition("## close")
+        self.assertIn("isv check docs --base <base> --change <id>", cut)
+        self.assertIn("isv check docs --base <base>", build)
+        self.assertIn("isv check docs --base <base>", close)
+        self.assertIn("ADR: none — <reason>", close)
+        self.assertIn("isv template adr", close)
+
+    def test_verify_runs_the_docs_check_on_the_final_head(self) -> None:
+        text = _flat(SKILLS / "verify" / "SKILL.md")
+        step5 = text.partition("5. **Before the verdict**")[2].partition("**Verdict**")[0]
+        self.assertIn("`isv check docs --base <base>` on the final head", step5)
+        self.assertIn("even after a commit step 4 exempts", step5)
+        self.assertIn("Each failure is an IMPORTANT finding", step5)
 
 
 class VerifyTest(unittest.TestCase):

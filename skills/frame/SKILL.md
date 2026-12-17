@@ -71,6 +71,11 @@ than the installed skills, follow that version's text for this change (the isv r
    do it, naming what you checked. Acceptance checks must be executable (a command or test and its
    expected result) and must fail on a wrong implementation: for each, name one mutation of the code
    that turns it red (drop the lock, round down, skip the audit row).
+   Write it only under `docs_dir`, even when host or project instructions put documents elsewhere
+   (a private or git-ignored folder): the brief is committed in the change's first pull request,
+   where every machine and reviewer can read it. Keep it publishable: no secret values, account IDs,
+   IP addresses, identity-pool IDs, personal email addresses, local machine paths or people's names,
+   and written in `docs.language`. `isv check docs` enforces this from `slice cut` on.
 
 7. **Brief review — one round, two reviewers in parallel, no loop.** Each reviewer has **fresh
    context** and gets only the brief, repository access, the sources of truth the brief cites (design

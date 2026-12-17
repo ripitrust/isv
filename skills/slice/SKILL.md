@@ -19,6 +19,9 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
 3. Then create one issue per slice from `isv template slice-issue` (goal, acceptance checks, out of
    scope, dependencies, risk path).
    `isv log slice.created slice=s<n> risk_path=true|false checks=<n> issue=<n>`.
+   For a T2 change, first commit the brief on the first slice's branch and run
+   `isv check docs --base <base> --change <id>`: it fails until a committed file under `docs_dir`
+   names the change, and on any content the standard forbids. Fix it before creating the issues.
 
 ## build: slice → pull request
 
@@ -38,8 +41,10 @@ Three modes. Log with `isv log <event> --change <id> …` (see `frame` for setup
 4. **Self-check with fresh eyes:** a subagent with no history reads the diff once for bugs and for
    code that can be deleted. Apply what holds.
 5. **PR body** from `isv template pr-body`. Then run locally:
-   `isv check pr-body --body-file <file>` and `isv check surface --base <base> --body-file <file>`.
-   New surface beyond the brief's budget is a stop-the-line, not a footnote.
+   `isv check pr-body --body-file <file>`, `isv check surface --base <base> --body-file <file>` and
+   `isv check docs --base <base>` (briefs and ADRs the branch adds or changes). Fix every `docs`
+   failure before opening the PR. New surface beyond the brief's budget is a stop-the-line, not a
+   footnote.
 6. **Open the PR as a draft** (`gh pr create --draft`), linked to the issue, then run `verify` on it.
 7. **Continue** with the next unblocked slice without asking, unless a stop-the-line fires. When none
    is left, run `close` once the last PR has merged.
@@ -55,12 +60,15 @@ check has run, or when the human abandons the change.
    `isv log stop.line reason=not-executable detail=…`, make it runnable as a slice under the same
    brief (`build`), and run it.
 2. **Lasting decisions.** A decision this change made that is hard to reverse, surprising, and a
-   real trade-off gets a one-paragraph ADR in `project.adr_dir`, in the repository's own ADR format:
-   context, decision, the rejected alternative, and a link to the brief or PR. One that replaces an
-   earlier ADR names it. Without `adr_dir`, the brief's Decisions table is the record.
-3. **T2:** fill the brief's **Outcome** section with that list (and any ADRs) and set its status to
-   `closed`. It replaces a separate summary document; ship it through the repository's normal review
-   path.
+   real trade-off gets a one-paragraph ADR in `project.adr_dir`, in the repository's own ADR format
+   (`isv template adr` where it has none): context, decision, the rejected alternative. Its first five
+   lines name `Change: <id>` and `Brief: <path>`. One that replaces an earlier ADR names it. Without
+   `adr_dir`, the brief's Decisions table is the record.
+3. **T2:** fill the brief's **Outcome** section with that list and set its status to `closed`. With
+   `adr_dir` set, the Outcome has one line per ADR, `ADR: <path>`, or `ADR: none — <reason>` when no
+   decision earned one, so "not needed" and "forgotten" differ. Run `isv check docs --base <base>`
+   and fix every failure. The brief replaces a separate summary document; ship it through the
+   repository's normal review path.
 4. Once that has merged: `isv log change.closed --change <id> outcome=shipped|abandoned
    detail=<one line>`. `shipped` means every acceptance check ran and passed.
 

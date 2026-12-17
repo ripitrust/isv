@@ -3,6 +3,24 @@
 Flow (METHOD.md, skills) and CLI share one version. Each entry says what changed and the
 evidence that motivated it.
 
+## 0.4.0 — 2026-12-17
+
+- Briefs and ADRs are committed and publishable. `frame` writes the brief only under `docs_dir`,
+  even when other instructions put documents in a private folder, and it ships with the first slice.
+- `isv check docs --base <ref>` scans the lines a branch adds to briefs and ADRs for secret values,
+  account IDs and ARNs, identity-pool IDs, IP addresses, email addresses, local machine paths,
+  scripts other than `docs.language`, and `docs.blocked_words`; `docs.allow` lets exact strings
+  through. With `--change <id>` it also fails until a committed brief names the change; `isv trace`
+  finds briefs the same way.
+- With `adr_dir` set, a closed brief says `ADR: <path>` or `ADR: none — <reason>`, and each new ADR
+  names its change and brief within `docs.adr_max_lines` (0 = no cap). New `isv template adr`.
+- `slice` cut, build and close run the check; `verify` runs it on the final head and reports each
+  failure as IMPORTANT. `isv init` and the README say to commit `.isv/config.toml`.
+- Evidence: across 80 logged design-tier changes in seven pilot repositories, 33 briefs existed only
+  in a git-ignored folder and 14 could not be found; of 41 shipped, 25 said nothing about an ADR.
+  Tracked briefs and ADRs held account IDs, a public IP address, identity-pool IDs, names and two
+  languages. Seven of ten repositories did not commit their config.
+
 ## 0.3.2 — 2026-12-14
 
 - slice opens the PR as a draft, and verify keeps the agent's own PR a draft until its review record

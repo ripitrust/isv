@@ -4,7 +4,7 @@ A small development flow for people who build software with coding agents (Claud
 It sizes the process to the change, puts your attention on real decisions and risky merges, keeps
 review bounded, and logs metadata so you can measure whether the flow helps.
 
-Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.3.2, beta**, used
+Four skills, one dependency-free Python CLI, and a local audit log. Status: **0.4.0, beta**, used
 on real work in several repositories since 2026-10-26. [CHANGELOG.md](CHANGELOG.md) records what
 changed and the evidence for each change; [docs/decisions](docs/decisions) records the lasting
 design decisions.
@@ -70,6 +70,7 @@ cd your-repo && isv init     # writes .isv/config.toml and git-ignores .isv/log/
 
 Then edit `.isv/config.toml`: at least the **risk paths** (what you want to approve yourself) and,
 if you have one, a **reviewer from another model family** (see [Reviewers](#reviewers)).
+Commit `.isv/config.toml`: every machine, worktree and cloud session then reads the same rules.
 
 **4. Work.** In an agent session in that repository:
 
@@ -94,7 +95,10 @@ Agents log each step with `isv log` and name themselves with `ISV_ACTOR=agent:<t
 - **A brief** in `project.docs_dir` (at most 250 lines): a summary of at most five plain sentences,
   the problem, the design, rejected alternatives, your decisions, a surface budget (every new table,
   flag, RPC or dependency, and why an existing one can't do the job), and acceptance checks that
-  must fail on a wrong implementation. You approve it once, and the slice list once.
+  must fail on a wrong implementation. You approve it once, and the slice list once. It is
+  committed with the first slice, so it must be publishable: `isv check docs` fails on secret
+  values, account IDs, IP addresses, personal email addresses, local paths, other languages and
+  the names you block.
 - **A record comment for each review**. Its first line gives the verdict, where to look first and
   what was not verified: `isv verdict: MERGE · Look first: nothing · Not verified: none`. Below it are
   the commit it covers and every finding and how it was handled. While a review runs the PR carries
@@ -119,7 +123,7 @@ default.
 | Key | Default | Meaning |
 |---|---|---|
 | `project.docs_dir` | `docs/designs` | where briefs live, one file per change |
-| `project.adr_dir` | unset | where lasting decisions (hard to reverse, surprising, a real trade-off) get a one-paragraph ADR at close; unset means the brief is the record |
+| `project.adr_dir` | unset | where lasting decisions (hard to reverse, surprising, a real trade-off) get a one-paragraph ADR at close; unset means the brief is the record. When set, a closed brief says `ADR: <path>` or `ADR: none — <reason>`, and each new ADR names `Change:` and `Brief:` |
 | `project.test_globs` | common test paths | excluded from PR size metrics |
 | `tiers.t0_max_changed_lines` | `100` | the largest change that can be a T0 |
 | `brief.max_lines` | `250` | brief length limit |
@@ -129,6 +133,10 @@ default.
 | `review.external_cmd_by_tool` | empty | a reviewer per authoring tool, e.g. `codex = "claude -p …"` |
 | `risk.paths` | none | globs whose changes need your merge approval (NEEDS-HUMAN) |
 | `pr.required_sections` | Why, What, Verification, Risk, Surface budget | sections `isv check pr-body` requires |
+| `docs.language` | unset (`en` from `isv init`) | briefs and ADRs in this language; `en` flags Han, Kana and Hangul |
+| `docs.allow` | empty | exact strings `isv check docs` lets through, such as a support address |
+| `docs.blocked_words` | empty | words that must not appear, such as teammates' names; keep it empty in public repositories |
+| `docs.adr_max_lines` | `0` (`25` from `isv init`) | length cap on ADRs a branch adds; 0 means none |
 | `surface.detectors` | none | patterns that find new tables, settings, RPCs or dependencies in added lines |
 
 ## Reviewers
@@ -177,7 +185,8 @@ isv verify-log                           check the hash chains
 isv check pr-body --body-file F          required PR sections present
 isv check surface --base B --body-file F new tables/flags/RPCs/deps are declared
 isv check risk --base B                  risk paths touched → human merge
-isv template <name>                      brief | decision-card | pr-body | slice-issue | config
+isv check docs --base B [--change ID]    briefs and ADRs: content, brief exists, ADR record
+isv template <name>                      brief | decision-card | pr-body | slice-issue | adr | config
 isv review --prompt-file F [--author A]  run the external reviewer for the author's tool
 isv guard                                PreToolUse hook: blocks force-push and --no-verify
 ```
