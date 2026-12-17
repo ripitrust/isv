@@ -145,22 +145,23 @@ _SECRET_CLASSES = frozenset({"secret", "secret-assignment", "url-credential"})
 # and an ARN is not reported again as an account ID.
 _BLANKED_CLASSES = _SECRET_CLASSES | {"arn"}
 _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # First, so a key-shaped user name cannot be blanked before its password is found.
+    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)),
     ("secret", re.compile(
         r"(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|whsec_[A-Za-z0-9]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}"
         r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
         r"|sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     )),
-    # A credential name given a value. Prose ("the token: rotated weekly") has no digit in a short
+    # A credential name given a value. Prose ("the token: rotated weekly") has no digit in its
     # word, so a value needs a digit or 20+ characters; a path or an UPPER_CASE_NAME names a secret.
     ("secret-assignment", re.compile(
-        r"\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*[\"']?"
+        r"\b(?:password|passwd|secret|token|api[_-]?key)[\"']?\s*[:=]\s*[\"']?"
         r"(?!(?-i:[A-Z][A-Z0-9]*_[A-Z0-9_]*)\b|[^\s\"'<>${}]*/)"
-        r"(?=[^\s\"'<>${}]*\d|[^\s\"'<>${}]{20})[^\s\"'<>${}]{4,}",
+        r"(?=[^\s\"'<>${}]*\d|[^\s\"'<>${}]{20})[^\s\"'<>${}]+",
         re.IGNORECASE,
     )),
-    ("url-credential", re.compile(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:[^/\s@]+@", re.IGNORECASE)),
-    # The account field may be empty (S3); "aws" (AWS-managed policies) names no account.
-    ("arn", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:(?:\d{12})?:[^\s`'\")\]]+")),
+    # Any account field: an ID, empty (S3) or "aws" (managed policies).
+    ("arn", re.compile(r"\barn:aws[a-z-]*:[a-z0-9-]+:[a-z0-9-]*:[a-z0-9-]*:[^\s`'\")\]]+")),
     ("account-id", re.compile(r"(?<![\w.])\d{12}(?!\w|\.\d)")),
     # User pools (region_ID) and identity pools (region:UUID).
     ("pool-id", re.compile(
@@ -177,11 +178,12 @@ _DOCS_CLASSES: tuple[tuple[str, re.Pattern[str]], ...] = (
     # folders may contain spaces.
     ("local-path", re.compile(r"/(?:Users|home)/(?![<{$])[^/\s]+/|[A-Za-z]:\\Users\\(?![<{$])[^\\\n]+?\\")),
 )
-# Scripts that are not English, for docs.language = "en": Han (with its extensions, radicals and
-# punctuation), Kana, Bopomofo, Hangul and full-width forms.
+# Scripts that are not English, for docs.language = "en": Han (radicals, strokes, extensions),
+# Kana (with half-width and supplements) and Hangul (jamo, syllables, half-width).
 _NOT_ENGLISH = re.compile(
-    "[\u1100-\u11ff\u2e80-\u2fdf\u3000-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua960-\ua97f"
-    "\uac00-\ud7ff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef\U00020000-\U0003ffff]"
+    "[\u1100-\u11ff\u2e80-\u2fdf\u3040-\u30ff\u3130-\u318f\u31c0-\u31ff\u3400-\u4dbf"
+    "\u4e00-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff65-\uffdc"
+    "\U0001b000-\U0001b16f\U00020000-\U0003ffff]"
 )
 _LANGUAGES = frozenset({"", "en"})
 # RFC 5737 / RFC 3849 documentation ranges; loopback and unspecified addresses name no host.
@@ -194,8 +196,8 @@ _EXAMPLE_DOMAIN = re.compile(r"(^|\.)example(\.[a-z]+)*$")
 _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # Fixed diff options, so a user's diff config cannot change what is parsed.
 _DIFF = [
-    "-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
-    "--text", "--unified=0", "--inter-hunk-context=0",
+    "-c", "core.quotePath=false", "-c", "core.bigFileThreshold=2g",
+    "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=0", "--inter-hunk-context=0",
 ]
 
 
@@ -217,6 +219,18 @@ def _keep(kind: str, text: str) -> bool:
             return False
         return not _EXAMPLE_DOMAIN.search(domain.lower())
     return True
+
+
+def _git_text(args: list[str], cwd: Path) -> str:
+    """``_git`` without newline translation (a bare CR stays inside its line) or decode errors."""
+    try:
+        result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+    except FileNotFoundError:
+        raise CheckError("git not found on PATH") from None
+    if result.returncode != 0:
+        reason = result.stderr.decode(errors="replace").strip() or "failed"
+        raise CheckError(f"git {' '.join(args)}: {reason.splitlines()[0]} (check --base)")
+    return result.stdout.decode("utf-8", errors="replace")
 
 
 def _hunk_lines(diff: str) -> list[tuple[int, str]]:
@@ -244,20 +258,20 @@ def _hunk_lines(diff: str) -> list[tuple[int, str]]:
 def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, int, str]]:
     """(path, line number, text) for every line the branch adds under ``folders``."""
     start = _git(["merge-base", base, "HEAD"], cwd).strip()
-    # -z gives each name verbatim; a rename or copy lists its source, then its destination.
-    listed = _git([*_DIFF, "-z", "--name-status", "-M", "-C", "--diff-filter=d", start, "HEAD",
+    # -z gives each name verbatim; a rename lists its source, then its destination.
+    listed = _git([*_DIFF, "-z", "--name-status", "-M", "--diff-filter=d", start, "HEAD",
                    "--", *folders], cwd).split("\0")
     added: list[tuple[str, int, str]] = []
     index = 0
     while index < len(listed) - 1:
         status = listed[index]
-        if status[:1] in ("R", "C"):
+        if status.startswith("R"):
             source, path = listed[index + 1], listed[index + 2]
-            diff = _git([*_DIFF, f"{start}:{source}", f"HEAD:{path}"], cwd)
+            diff = _git_text([*_DIFF, f"{start}:{source}", f"HEAD:{path}"], cwd)
             index += 3
         else:
             path = listed[index + 1]
-            diff = _git([*_DIFF, start, "HEAD", "--", f":(top,literal){path}"], cwd)
+            diff = _git_text([*_DIFF, start, "HEAD", "--", f":(top,literal){path}"], cwd)
             index += 2
         added += [(path, number, text) for number, text in _hunk_lines(diff)]
     return added
@@ -274,7 +288,7 @@ def docs_content(base: str, config: Config, cwd: Path) -> list[str]:
 
     folders = [f":(top){d}" for d in (config.docs_dir, config.adr_dir) if d]
     # Whole strings only: allowing a@x.test must not hide ma@x.test, u+a@x.test or a@x.test.org.
-    allows = [re.compile(rf"(?<![\w.@+%-]){re.escape(a)}(?!\w|[.@-]\w)") for a in config.docs_allow]
+    allows = [re.compile(rf"(?<![\w.@+%-])(?<!\w'){re.escape(a)}(?!\w|[.@-]\w)") for a in config.docs_allow]
     # Bounded by non-word characters, so "@handle" matches; scripts without spaces match anywhere.
     words = [
         re.compile(re.escape(w) if _NOT_ENGLISH.search(w) else rf"(?<!\w){re.escape(w)}(?!\w)", re.IGNORECASE)

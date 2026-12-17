@@ -100,6 +100,9 @@ _VIOLATIONS = (
     ("secret-assignment", "password = hunter2"),
     ("secret-assignment", "password = 123456789012"),
     ("secret-assignment", "password: 4a2b"),
+    ("secret-assignment", "password: 123"),
+    ("secret-assignment", '{"password": "123456789012"}'),
+    ("url-credential", "https://AKIA" + "ABCDEFGHIJKLMNOP:pw9yz@host.test/x"),
     ("url-credential", "postgres://app:s3cretpw@db.internal/app"),
     ("url-credential", "redis://:p4ssw0rd@cache.internal:6379/0"),
     ("url-credential", "HTTPS://user:pw9xq@host.test/x"),
@@ -109,6 +112,7 @@ _VIOLATIONS = (
     ("account-id", "account:123456789012"),
     ("arn", "role arn:aws:iam::123456789012:role/app"),
     ("arn", "bucket arn:aws:s3:::team-assets"),
+    ("arn", "policy arn:aws:iam::aws:policy/ReadOnlyAccess"),
     ("account-id", "role arn:aws:iam::123456789012:role/app in account 210987654321"),
     ("pool-id", "pool ap-southeast-1_AbCdEfGh1"),
     ("pool-id", "identities ap-southeast-1:0b0b0b0b-1c1c-2d2d-3e3e-4f4f4f4f4f4f"),
@@ -118,12 +122,14 @@ _VIOLATIONS = (
     ("email", "write to alice@corp.test"),
     ("email", "write to git@corp.test about it"),
     ("email", "write to user+help@product.test"),
+    ("email", "write to user'help@product.test"),
     ("local-path", "see /Users/alice/dev/notes.md"),
     ("local-path", "see C:\\Users\\First Last\\work\\notes.md"),
     ("script", "decided by \u8001\u5e08"),
     ("script", "rare \U00020bb7 han"),
     ("script", "jamo \u1100 here"),
     ("script", "kana \u31f0 here"),
+    ("script", "kana \U0001b001 here"),
     ("blocked-word", "Mallory approved it"),
     ("blocked-word", "ping @ops-bot today"),
 )
@@ -139,7 +145,8 @@ _CLEAN = (
     "Support lives at help@product.test.",
     "Clone with git@github.com:org/repo.git and see img/logo@2x.png.",
     "The secret: team/staging/DATABASE_URL, the token: GITHUB_DEPLOY_KEY.",
-    "Attach arn:aws:iam::aws:policy/ReadOnlyAccess, an AWS-managed policy.",
+    "Full-width \uff21 is Latin, not Han, Kana or Hangul.",
+    "Quoted 'help@product.test' is the allowed address.",
 )
 
 
@@ -216,6 +223,7 @@ class DocsContentTest(unittest.TestCase):
         self.assertNotIn("s3cretpw", joined)
         self.assertNotIn("p4ssw0rd", joined)
         self.assertNotIn("pw9xq", joined)
+        self.assertNotIn("pw9yz", joined)
         numeric = [i for i, (_, line) in enumerate(_VIOLATIONS, 1) if line == "password = 123456789012"][0]
         self.assertNotIn(f"docs/designs/new.md:{numeric} account-id", joined)
 
@@ -267,6 +275,21 @@ class DocsContentTest(unittest.TestCase):
         self.assertFalse([p for p in problems if p.startswith("docs/designs/moved.md")], problems)
         self.assertIn("docs/designs/spread.md:3 account-id: 123456789012", problems)
         self.assertIn("docs/designs/spread.md:26 account-id: 123456789013", problems)
+
+    def test_binary_files_and_carriage_returns(self) -> None:
+        # A binary asset is skipped, not fatal; a bare CR inside a line hides nothing.
+        folder = self.repo / "docs" / "designs"
+        (folder / "logo.png").write_bytes(bytes(range(256)) + b"\x89PNG\xff\xfe")
+        (folder / "cr.md").write_bytes(b"ok\rnote account 123456789012\n")
+        # A copy whose source stays is new content: every line of it is scanned.
+        (folder / "copy.md").write_text((folder / "old.md").read_text())
+        (folder / "latin.md").write_bytes(b"caf\xe9 account 123456789015\n")
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "assets")
+        problems = self._problems()
+        self.assertIn("docs/designs/cr.md:1 account-id: 123456789012", problems)
+        self.assertIn("docs/designs/copy.md:1 account-id: 999999999999", problems)
+        self.assertIn("docs/designs/latin.md:1 account-id: 123456789015", problems)
 
     def test_cli_reports_and_exits_nonzero(self) -> None:
         (self.repo / ".isv").mkdir()
