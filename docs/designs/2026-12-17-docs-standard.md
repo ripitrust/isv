@@ -1,6 +1,6 @@
 # Briefs and ADRs in one place, under one content standard
 
-change: 20261217-docs-standard · tier: T2 · status: approved · flow: isv 0.3.2 · issue: #23
+change: 20261217-docs-standard · tier: T2 · status: closed · flow: isv 0.3.2 · issue: #23
 
 ## In plain words
 Every design-tier change keeps its brief in the repository, next to the code it describes, and
@@ -183,4 +183,15 @@ a branch that edits them takes effect once merged. `isv init` says to commit the
 | 3 | Wiring and release: `frame`, `slice`, `verify`, `init`, README, METHOD, CHANGELOG, commit this repository's own config, 0.4.0 | A1, A6, A8 | no | 2 |
 
 ## Outcome
-<Filled at close.>
+Shipped in isv 0.4.0: #27 (content scan), #28 (brief lookup, ADR record and shape, `isv template
+adr`), #29 (skills, `init`, docs, release). Every check ran and passed: A1, A6 in
+`tests/test_skills.py`; A2–A5 in `tests/test_checks.py`, each with its named mutation red; A7
+`docs: ok` on each slice; A8 on ten pilot repositories, 2,103 hits, every class from the problem
+scan found, 5 false positives (0.2%; 8% of the pattern classes), counts in #29.
+Deviations: d7 widened in review: loopback and the IPv6 documentation range name no real host,
+and clone addresses and image names are not email addresses; the ADR line takes a plain path, as link parsing
+failed review after review; A8's three scanner fixes removed five false-positive hits. #27 ran five
+review rounds and #28 three, by the human's choice; each one's last fix merged unreviewed.
+Follow-up: rollout per repository (commit each config, `[docs]` section, align host instructions).
+
+ADR: docs/decisions/0005-briefs-and-adrs-are-committed-and-publishable.md
