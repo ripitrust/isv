@@ -1,6 +1,6 @@
 # ISV — Intent → Slice → Verify
 
-Version 0.3.2. A development flow for one human working with coding agents. It aims for
+Version 0.4.0. A development flow for one human working with coding agents. It aims for
 code that is correct, small and understood by the person who owns it, with as few human
 interruptions as that allows.
 
@@ -75,8 +75,17 @@ surface, and then only for that part. When the last slice merges or the
 change is abandoned, `slice close` sets the brief to `closed` and fills its Outcome section, which
 replaces a separate summary document. A decision that is hard to reverse, surprising and a real
 trade-off also gets a one-paragraph ADR in `project.adr_dir`, so it stays findable after the change
-closes; without one, the brief is the record. A change closes as *shipped* only when every acceptance
-check has run and passed, with its evidence in the Outcome.
+closes; without one, the brief is the record. With `adr_dir` set, the Outcome says `ADR: <path>` for
+each ADR or `ADR: none — <reason>`, and each ADR names its change and brief. A change closes as
+*shipped* only when every acceptance check has run and passed, with its evidence in the Outcome.
+
+Briefs and ADRs are committed under `docs_dir` and `adr_dir`, never kept only in a private folder,
+so every machine and reviewer reads the same record. Each line a branch adds to them must be
+publishable, in `docs.language`: no secret values, account IDs or ARNs, identity-pool IDs, IP
+addresses (documentation ranges and loopback pass), email addresses (`example.*` and no-reply
+senders pass; list a role address in `docs.allow`), local machine paths, or words in
+`docs.blocked_words`, such as teammates' names. `isv check docs` enforces this
+from `slice cut` to `verify`; lines that already existed are not re-checked.
 
 ## Review
 
@@ -160,4 +169,5 @@ its log. Changes started before 0.1.8 have no `flow` and finish under 0.1.7.
 ## Configuration
 
 Project specifics live in `.isv/config.toml` (`isv init`): docs directory, limits, risk paths, required
-PR sections, surface detectors. The skills and this method stay project-agnostic.
+PR sections, surface detectors, the docs content rules. Commit it, so every machine and session reads
+the same rules. The skills and this method stay project-agnostic.

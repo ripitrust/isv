@@ -35,3 +35,9 @@ required_sections = ["Why", "What", "Verification", "Risk", "Surface budget"]
 # name = "table"
 # paths = ["migrations/*.py"]
 # pattern = 'create_table\(\s*["'']([A-Za-z0-9_]+)'
+
+[docs]
+# Content rules for the lines a branch adds to briefs and ADRs (`isv check docs`).
+language = "en"
+adr_max_lines = 25                 # this repository's ADRs follow `isv template adr`
+# blocked_words stays empty: this repository is public, and the list itself would publish the names.

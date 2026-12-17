@@ -97,6 +97,12 @@ class SurfaceTest(unittest.TestCase):
 # One added line per case: the class it must fail with, and the line.
 _VIOLATIONS = (
     ("secret", "key AKIA" + "ABCDEFGHIJKLMNOP here"),
+    ("secret", "deploy key-AKIA" + "ABCDEFGHIJKLMNOP here"),
+    ("secret", "token-ghp_" + "abcdefghijklmnopqrstuvwxyz0123"),
+    ("secret", "key-sk-" + "abcdefghijklmnopqrstuvw0"),
+    ("secret", "Use _sk_" + "live_abcdefgh1234_ in tests."),
+    ("ipv6", "Old host dead:beef::cafe answered."),
+    ("email", "Write to noreplyjohn@corp.test."),
     ("secret-assignment", "password = hunter2"),
     ("secret-assignment", "password = 123456789012"),
     ("secret-assignment", "password: 4a2b"),
@@ -148,6 +154,10 @@ _CLEAN = (
     "The secret: team/staging/DATABASE_URL, the token: GITHUB_DEPLOY_KEY.",
     "Full-width \uff21 is Latin, not Han, Kana or Hangul.",
     "Quoted 'help@product.test' is the allowed address.",
+    "Images live in repository/team-risk-staging-registry-images-eu.",
+    "Mask it with `::add-mask::` before export.",
+    "Sent from no-reply-staging@product.test.",
+    "Read the ::abc:: marker.",
 )
 
 

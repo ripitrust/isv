@@ -63,6 +63,7 @@ def cmd_init(_: argparse.Namespace) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(_template("config"), encoding="utf-8")
         print(f"created: {target}")
+    print(f"commit {config_mod.CONFIG_RELATIVE}: every machine and session reads the same rules")
 
     gitignore = root / ".gitignore"
     lines = gitignore.read_text(encoding="utf-8").splitlines() if gitignore.exists() else []
