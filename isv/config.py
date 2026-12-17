@@ -51,6 +51,7 @@ class Config:
     docs_language: str = ""
     docs_allow: tuple[str, ...] = ()
     docs_blocked_words: tuple[str, ...] = ()
+    adr_max_lines: int = 0  # 0: no cap; a repository's own ADR format may run longer
 
     @property
     def log_dir(self) -> Path:
@@ -116,5 +117,6 @@ def load(start: Path | None = None) -> Config:
         docs_language=docs.get("language", Config.docs_language),
         docs_allow=tuple(docs.get("allow", ())),
         docs_blocked_words=tuple(docs.get("blocked_words", ())),
+        adr_max_lines=docs.get("adr_max_lines", Config.adr_max_lines),
         detectors=detectors,
     )

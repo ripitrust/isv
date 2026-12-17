@@ -318,6 +318,191 @@ class DocsContentTest(unittest.TestCase):
         self.assertFalse([p for p in problems if " script" in p or " blocked-word" in p])
 
 
+def _brief(change: str, status: str, outcome: str = "") -> str:
+    return f"# T\n\nchange: {change} \u00b7 tier: T2 \u00b7 status: {status}\n\n## Outcome\n{outcome}\n"
+
+
+def _adr(change: str, extra: int = 0) -> str:
+    head = f"# 0001. D\n\n- **Change:** {change}\n- **Brief:** docs/designs/b.md\n- **Status:** accepted\n"
+    return head + "".join(f"line {n}\n" for n in range(extra))
+
+
+class DocsRecordTest(unittest.TestCase):
+    """A2-A4: the brief exists, a closed brief records its ADR, an added ADR names its change."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name)
+        self._git("init", "-q", "-b", "main")
+        self._git("config", "user.email", "t@example.com")
+        self._git("config", "user.name", "t")
+        self.designs = self.repo / "docs" / "designs"
+        self.decisions = self.repo / "docs" / "decisions"
+        self.designs.mkdir(parents=True)
+        self.decisions.mkdir(parents=True)
+        # Closed before this branch, with no ADR line: the branch does not change it.
+        (self.designs / "2026-11-01-foo.md").write_text(_brief("20261101-foo", "closed"))
+        # An ADR from before the standard, without naming lines.
+        (self.decisions / "0001-old.md").write_text("# 0001. Old\n\nStatus: accepted\n")
+        (self.decisions / "0002-gone.md").write_text("# 0002. Gone\n\nStatus: accepted\nWhy.\nMore.\n")
+        self._commit("base")
+        self._git("checkout", "-q", "-b", "feature")
+        self.config = Config(root=self.repo, adr_dir="docs/decisions")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def _git(self, *args: str) -> None:
+        subprocess.run(["git", *args], cwd=self.repo, check=True, capture_output=True)
+
+    def _commit(self, message: str) -> None:
+        self._git("add", "-A")
+        self._git("commit", "-q", "-m", message)
+
+    def _records(self, config: Config | None = None) -> list[str]:
+        return checks.docs_records("main", config or self.config, self.repo)
+
+    def test_no_brief_until_a_tracked_file_names_the_change(self) -> None:
+        missing = checks.docs_brief("20261218-foo", self.config, self.repo)
+        self.assertEqual(len(missing), 1)
+        self.assertIn("no-brief", missing[0])
+        # An older brief with the same slug names another change.
+        self.assertEqual(checks.find_briefs("20261218-foo", self.config, self.repo), [])
+        # A fenced example of the header line is not a brief.
+        (self.designs / "README.md").write_text("# Briefs\n\n  ```\nchange: 20261218-foo \u00b7 tier: T2\n  ```\n")
+        self._commit("readme")
+        self.assertEqual(checks.find_briefs("20261218-foo", self.config, self.repo), [])
+
+        (self.designs / "2026-12-18-foo.md").write_text(_brief("20261218-foo", "draft"))
+        self.assertTrue(checks.docs_brief("20261218-foo", self.config, self.repo), "untracked")
+        (self.repo / ".gitignore").write_text("docs/designs/2026-12-18-foo.md\n")
+        self._commit("ignore it")
+        self.assertTrue(checks.docs_brief("20261218-foo", self.config, self.repo), "ignored")
+
+        (self.repo / ".gitignore").write_text("")
+        self._commit("track it")
+        self.assertEqual(checks.docs_brief("20261218-foo", self.config, self.repo), [])
+        self.assertEqual(checks.find_briefs("20261218-foo", self.config, self.repo), ["docs/designs/2026-12-18-foo.md"])
+
+        # Only committed content counts: the same answer on any machine.
+        (self.designs / "staged.md").write_text(_brief("20261218-staged", "draft"))
+        self._git("add", "docs/designs/staged.md")
+        self.assertTrue(checks.docs_brief("20261218-staged", self.config, self.repo), "staged only")
+        (self.designs / "2026-12-18-foo.md").write_text(_brief("20261218-edited", "draft"))
+        self.assertTrue(checks.docs_brief("20261218-edited", self.config, self.repo), "working tree only")
+
+    def test_trace_lists_the_same_brief(self) -> None:
+        (self.designs / "2026-12-18-foo.md").write_text(_brief("20261218-foo", "draft"))
+        self._commit("brief")
+        env = {
+            **{k: v for k, v in os.environ.items() if k != "ISV_ACTOR"},
+            "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+            "ISV_LOG_DIR": str(self.repo / ".isv" / "log"),
+        }
+        run = subprocess.run(
+            [sys.executable, "-m", "isv", "trace", "20261218-foo"],
+            cwd=self.repo, capture_output=True, text=True, env=env,
+        )
+        self.assertIn("brief: docs/designs/2026-12-18-foo.md", run.stdout)
+        self.assertNotIn("2026-11-01-foo", run.stdout)
+
+    def test_cli_requires_the_brief_with_change(self) -> None:
+        env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+        run = subprocess.run(
+            [sys.executable, "-m", "isv", "check", "docs", "--base", "main", "--change", "20261218-foo"],
+            cwd=self.repo, capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("no-brief", run.stdout)
+
+    def test_a_closed_brief_records_its_adr(self) -> None:
+        (self.decisions / "0002-other.md").write_text(_adr("20261101-other"))
+        (self.decisions / "0003-good.md").write_text(_adr("20261218-adr"))
+        (self.decisions / "0007-out.md").write_text("# 7. D\n\n**Change**: 20261218-out\n**Brief**: b.md\n")
+        (self.designs / "none-0003.md").write_text(_adr("20261218-adr"))
+        (self.decisions / "0003 good.md").write_text(_adr("20261218-adr"))
+        (self.decisions / "0003(v2).md").write_text(_adr("20261218-adr"))
+        cases = {
+            "no-line": ("20261218-noline", "closed", "Shipped."),
+            "bare": ("20261218-bare", "closed", "ADR: none"),
+            "gone": ("20261218-gone", "closed", "ADR: docs/decisions/0009-gone.md"),
+            "other": ("20261218-other", "closed", "ADR: `docs/decisions/0002-other.md`"),
+            "reason": ("20261218-reason", "closed", "ADR: none \u2014 reversible; the Decisions table covers it"),
+            "adr": ("20261218-adr", "closed", "- ADR: ../decisions/0003-good.md"),
+            "draft": ("20261218-draft", "approved", ""),
+            "empty": ("20261218-adr", "closed", "ADR: ``"),
+            "dated": ("20261218-dated", "Closed (2026-12-20)", "Shipped."),
+            "none-file": ("20261218-nf", "closed", "ADR: none-0001.md"),
+            "bold": ("20261218-adr", "closed", "- **ADR:** docs/decisions/0003-good.md"),
+            "bold-out": ("20261218-out", "closed", "ADR: docs/decisions/0007-out.md"),
+            "dashes": ("20261218-dashes", "closed", "ADR: none --"),
+            "none-path": ("20261218-adr", "closed", "ADR: none-0003.md"),
+            "later-link": ("20261218-adr", "closed", "ADR: missing.md (see ../decisions/0003-good.md)"),
+            "spaced": ("20261218-adr", "closed", "ADR: `docs/decisions/0003 good.md`"),
+            "tab": ("20261218-tab", "closed", "ADR: `\t`"),
+            "leak": ("20261218-leak", "closed", "ADR: https://u:pw9zz@host.test/a.md"),
+            "id-leak": ("password=pw8zz1", "closed", "ADR: docs/decisions/0002-other.md"),
+            "linked": ("20261218-adr", "closed", "ADR: [0003](../decisions/0003-good.md)"),
+            "fenced": ("20261218-fenced", "closed", "```\nADR: none \u2014 example\n```"),
+            "nested": ("20261218-nested", "closed", "~~~~\n~~~\nADR: none \u2014 example\n~~~\n~~~~"),
+            "mixed": ("20261218-mixed", "closed", "```\n~~~\nADR: none \u2014 example\n```"),
+            "trailing": ("20261218-trailing", "closed", "```\n``` not closed\nADR: none \u2014 example\n```"),
+            "after": ("20261218-adr", "closed", "````\n```\n````\nADR: docs/decisions/0003-good.md"),
+            "parens": ("20261218-adr", "closed", "ADR: docs/decisions/0003(v2).md"),
+        }
+        for name, args in cases.items():
+            (self.designs / f"{name}.md").write_text(_brief(*args))
+        self._commit("briefs")
+
+        problems = self._records()
+        failing = {name for name in cases if any(p.startswith(f"docs/designs/{name}.md") for p in problems)}
+        self.assertEqual(
+            failing,
+            {"no-line", "bare", "gone", "other", "empty", "dated", "none-file", "dashes", "later-link", "tab", "leak",
+             "id-leak", "fenced", "nested", "linked", "mixed", "trailing"},
+            problems,
+        )
+        self.assertNotIn("pw9zz", "\n".join(problems))
+        self.assertNotIn("pw8zz1", "\n".join(problems))
+        self.assertIn("docs/designs/tab.md:6 adr-record: the ADR line names no file", problems)
+        self.assertFalse([p for p in problems if "2026-11-01-foo" in p])
+        self.assertTrue(all(" adr-record:" in p for p in problems), problems)
+
+        self.assertEqual(self._records(Config(root=self.repo)), [])
+
+    def test_an_added_adr_names_its_change_and_fits_the_cap(self) -> None:
+        (self.decisions / "0004-bare.md").write_text("# 0004. D\n\nNo naming lines.\n")
+        (self.decisions / "0005-long.md").write_text(_adr("20261218-long", extra=25))
+        (self.decisions / "0006-template.md").write_text(_template("adr"))
+        (self.decisions / "0010-late.md").write_text("# 10. D\n\n- **Status:** accepted\n\nContext.\n- **Change:** x\n- **Brief:** y\n")
+        # 25 lines, one of them holding U+2028 as content.
+        (self.decisions / "0011-sep.md").write_text(_adr("20261218-sep", extra=19) + "a\u2028b\n")
+        # 30 lines, the last five blank.
+        (self.decisions / "0012-blank.md").write_text(_adr("20261218-blank", extra=20) + "\n" * 5)
+        # An added ADR that git would pair with a deleted one as a rename is still added.
+        self._git("mv", "docs/decisions/0002-gone.md", "docs/decisions/0009-moved.md")
+        with (self.decisions / "0009-moved.md").open("a") as handle:
+            handle.write("One more line.\n")
+        # Editing an older ADR (marking it superseded) does not require the new lines.
+        with (self.decisions / "0001-old.md").open("a") as handle:
+            handle.write("Superseded by 0005.\n")
+        self._commit("adrs")
+
+        problems = self._records()
+        self.assertEqual(
+            sorted(p.split(" ", 1)[0] for p in problems),
+            ["docs/decisions/0004-bare.md:1", "docs/decisions/0004-bare.md:1",
+             "docs/decisions/0009-moved.md:1", "docs/decisions/0009-moved.md:1",
+             "docs/decisions/0010-late.md:1", "docs/decisions/0010-late.md:1"],
+            problems,
+        )
+        capped = self._records(Config(root=self.repo, adr_dir="docs/decisions", adr_max_lines=25))
+        self.assertEqual([p.split(" ", 1)[0] for p in capped if "0012-blank" in p], ["docs/decisions/0012-blank.md:26"])
+        self.assertEqual([p for p in capped if "0005-long" in p], ["docs/decisions/0005-long.md:26 adr-shape: 30 lines, over docs.adr_max_lines = 25"])
+        self.assertFalse([p for p in capped if "0006-template" in p or "0011-sep" in p])
+        self.assertLessEqual(len(_template("adr").splitlines()), 25)
+
+
 class GuardTest(unittest.TestCase):
     def test_blocks_force_push_and_no_verify(self) -> None:
         for command in (

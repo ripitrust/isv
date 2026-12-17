@@ -10,6 +10,7 @@ docs_dir = "docs/designs"          # where briefs live (one file per change)
 language = "en"                    # flag other scripts; "" switches this rule off
 # allow = ["support@your-product.example"]   # exact strings that may appear
 # blocked_words = ["<a teammate's name>"]    # words that must not appear (case-insensitive)
+adr_max_lines = 25                 # cap on ADRs a branch adds (fits `isv template adr`); 0 if your format runs longer
 
 [tiers]
 t0_max_changed_lines = 100

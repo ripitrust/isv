@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import ipaddress
+import posixpath
 import re
 import subprocess
 from dataclasses import dataclass
@@ -295,6 +296,176 @@ def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, in
 
 def _shown(kind: str, text: str) -> str:
     return text[:4] + "…" if kind in _SECRET_CLASSES else text
+
+
+_HEADER_LINES = 10  # a brief's "change: … · status: …" line sits near the top
+_ADR_NAMING_LINES = 5
+_OUTCOME = re.compile(r"^##\s+Outcome\b")
+_NEXT_SECTION = re.compile(r"^#{1,2}\s")
+# "none" as a word: "none-0001.md" is a file name. A reason is more than dashes: "none --" has none.
+_NONE = re.compile(r"none(?=\s|[\u2014\u2013]|$)", re.IGNORECASE)
+_NONE_WITH_REASON = re.compile(r"none(?:\s*[\u2014\u2013]|\s+-+)\s*[^\s\u2014\u2013-]", re.IGNORECASE)
+# The ADR reference is a plain path, or `a path` when it holds spaces; links are not parsed.
+_QUOTED = re.compile(r"^`([^`]*)`")
+# A code fence (CommonMark): it closes on the same character, at least as many, and nothing else.
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _labelled(name: str) -> re.Pattern[str]:
+    # "Name: x", "- Name: x", "- **Name:** x" or "**Name**: x", to fit an existing format.
+    return re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?{name}(?::\*\*|\*\*:|:)\s*(.*?)\s*$")
+
+
+_OUTCOME_ADR = _labelled("ADR")
+_ADR_FIELDS = {name: _labelled(name) for name in ("Change", "Brief")}
+
+
+def _head_file(path: str, cwd: Path) -> str | None:
+    """A file's text at HEAD, or None when HEAD has no such file."""
+    try:
+        return _git_text(["cat-file", "blob", f"HEAD:{path}"], cwd)
+    except CheckError:
+        return None
+
+
+def _header(text: str) -> dict[str, str]:
+    """Fields of a brief's header line: "change: <id> · tier: T2 · status: closed · …", above any
+    code fence or section, so an example of the line in a README is not a header."""
+    for line in text.split("\n")[:_HEADER_LINES]:
+        if _FENCE.match(line) or line.startswith("## "):
+            return {}
+        if not line.startswith("change:"):
+            continue
+        return {key.strip(): value.strip() for key, _, value in (p.partition(":") for p in line.split("\u00b7"))}
+    return {}
+
+
+def _field(text: str, name: str) -> str:
+    """The value of an ADR's naming field within its first lines, or ""."""
+    for line in text.split("\n")[:_ADR_NAMING_LINES]:
+        if (match := _ADR_FIELDS[name].match(line)) and match.group(1):
+            return match.group(1)
+    return ""
+
+
+def find_briefs(change: str, config: Config, cwd: Path) -> list[str]:
+    """Files under ``docs_dir`` committed at HEAD whose header names ``change``: never by file name,
+    as an older change may share the slug, and never from the working tree, so every machine
+    gives the same answer."""
+    listed = _git_text(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD", "--",
+                        config.docs_dir], cwd).split("\0")
+    return [
+        path for path in listed
+        if path.endswith(".md") and _header(_head_file(path, cwd) or "").get("change") == change
+    ]
+
+
+def docs_brief(change: str, config: Config, cwd: Path) -> list[str]:
+    if find_briefs(change, config, cwd):
+        return []
+    return [f'{config.docs_dir} no-brief: no file committed there has the header "change: {change}"']
+
+
+def _changed(start: str, folder: str, kinds: str, cwd: Path) -> list[str]:
+    """Markdown files under ``folder`` the branch changed, by --diff-filter ``kinds``; a file git
+    would pair with a deleted one as a rename still counts as added."""
+    listed = _git_text(["diff", "-z", "--name-only", "--no-renames", f"--diff-filter={kinds}", start, "HEAD",
+                        "--", f":(top){folder}"], cwd).split("\0")
+    return [path for path in listed if path.endswith(".md")]
+
+
+def _adr_path(value: str) -> str:
+    """The path in an Outcome's ADR reference, or "" when it names none."""
+    if match := _QUOTED.match(value):
+        return match.group(1).strip()
+    return value.split()[0] if value.split() else ""
+
+
+def _adr_text(path: str, brief: str, cwd: Path) -> str | None:
+    """The ADR's text at HEAD, read from the repository root or from the brief's folder."""
+    for candidate in (path.lstrip("/"), posixpath.normpath(posixpath.join(posixpath.dirname(brief), path))):
+        text = _head_file(candidate, cwd)
+        if text is not None:
+            return text
+    return None
+
+
+def _closes(line: str, fence: str) -> bool:
+    # Only the fence's own character, at least as many, and nothing else on the line.
+    match = _FENCE.match(line)
+    return bool(match) and len(match.group(1)) >= len(fence) and not line.strip().strip(fence[0])
+
+
+def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
+    """A closed brief's Outcome must say which ADR records the change, or why none does."""
+    change = _header(text).get("change", "")
+    lines = text.split("\n")
+    start = next((n for n, line in enumerate(lines) if _OUTCOME.match(line)), len(lines))
+    end = next((n for n in range(start + 1, len(lines)) if _NEXT_SECTION.match(lines[n])), len(lines))
+    # An example inside a code block is not the record.
+    entries = []
+    fence = ""
+    for n in range(start + 1, end):
+        line = lines[n]
+        if fence:
+            fence = "" if _closes(line, fence) else fence
+            continue
+        if opening := _FENCE.match(line):
+            fence = opening.group(1)
+        elif match := _OUTCOME_ADR.match(line):
+            entries.append((n + 1, match.group(1)))
+    if not entries:
+        return [f'{brief} adr-record: closed brief has no "ADR: <path>" or "ADR: none \u2014 <reason>" line under Outcome']
+
+    # Messages never repeat the line's text: the content scan reports (and masks) what is in it.
+    problems = []
+    for number, value in entries:
+        where = f"{brief}:{number} adr-record:"
+        if _NONE.match(value):
+            if not _NONE_WITH_REASON.match(value):
+                problems.append(f'{where} "ADR: none" needs a reason: "ADR: none \u2014 <reason>"')
+            continue
+        path = _adr_path(value)
+        if not path:
+            problems.append(f"{where} the ADR line names no file")
+            continue
+        adr = _adr_text(path, brief, cwd)
+        if adr is None:
+            problems.append(f"{where} the ADR it names does not exist at HEAD")
+            continue
+        if change not in re.split(r"[\s,]+", _field(adr, "Change")):
+            problems.append(f'{where} the ADR it names does not name this change on its "Change:" line')
+    return problems
+
+
+def _shape_problems(adr: str, text: str, cap: int) -> list[str]:
+    problems = [
+        f'{adr}:1 adr-shape: no "{name}:" line in the first {_ADR_NAMING_LINES} lines'
+        for name in _ADR_FIELDS if not _field(text, name)
+    ]
+    # Only "\n" ends a line (U+2028 is content); a final newline does not start another.
+    count = len(text.removesuffix("\n").split("\n"))
+    if cap and count > cap:
+        problems.append(f"{adr}:{cap + 1} adr-shape: {count} lines, over docs.adr_max_lines = {cap}")
+    return problems
+
+
+def docs_records(base: str, config: Config, cwd: Path) -> list[str]:
+    """With ``adr_dir`` set: closed briefs the branch changes record their ADR, and ADRs it adds
+    name their change and brief and fit ``adr_max_lines``. Without it the Decisions table is the
+    record, so nothing is required."""
+    if not config.adr_dir:
+        return []
+
+    start = _git(["merge-base", base, "HEAD"], cwd).strip()
+    problems: list[str] = []
+    for brief in _changed(start, config.docs_dir, "d", cwd):
+        text = _head_file(brief, cwd) or ""
+        if _header(text).get("status", "").lower().startswith("closed"):
+            problems += _record_problems(brief, text, cwd)
+    for adr in _changed(start, config.adr_dir, "A", cwd):
+        problems += _shape_problems(adr, _head_file(adr, cwd) or "", config.adr_max_lines)
+    return problems
 
 
 def docs_content(base: str, config: Config, cwd: Path) -> list[str]:
