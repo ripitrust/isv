@@ -72,7 +72,7 @@ Then edit `.isv/config.toml`: at least the **risk paths** (what you want to appr
 if you have one, a **reviewer from another model family** (see [Reviewers](#reviewers)).
 Commit `.isv/config.toml`: every machine, worktree and cloud session then reads the same rules.
 isv reads the file as it stands in the main checkout, so an edit made in a worktree takes effect
-once merged.
+only when the main checkout has it.
 
 **4. Work.** In an agent session in that repository:
 
