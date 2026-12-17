@@ -148,6 +148,9 @@ _CLEAN = (
     "The secret: team/staging/DATABASE_URL, the token: GITHUB_DEPLOY_KEY.",
     "Full-width \uff21 is Latin, not Han, Kana or Hangul.",
     "Quoted 'help@product.test' is the allowed address.",
+    "Images live in repository/team-risk-staging-registry-images-eu.",
+    "Mask it with `::add-mask::` before export.",
+    "Sent from no-reply-staging@product.test.",
 )
 
 
