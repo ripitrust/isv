@@ -45,3 +45,5 @@ change: <YYYYMMDD-slug> · tier: T2 · status: draft | approved | closed · flow
 
 ## Outcome
 <Filled at close, at most 10 lines: what shipped (PR links), each deviation from this brief and why, follow-ups.>
+
+ADR: <path to the ADR naming this change> | ADR: none — <reason>   (when the repository sets adr_dir)

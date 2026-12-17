@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import ipaddress
+import posixpath
 import re
 import subprocess
 from dataclasses import dataclass
@@ -295,6 +296,146 @@ def _added_lines(base: str, folders: list[str], cwd: Path) -> list[tuple[str, in
 
 def _shown(kind: str, text: str) -> str:
     return text[:4] + "…" if kind in _SECRET_CLASSES else text
+
+
+_HEADER_LINES = 10  # a brief's "change: … · status: …" line sits near the top
+_ADR_NAMING_LINES = 5
+_OUTCOME = re.compile(r"^##\s+Outcome\b")
+_NEXT_SECTION = re.compile(r"^#{1,2}\s")
+_OUTCOME_ADR = re.compile(r"^\s*(?:[-*]\s+)?ADR:\s*(.*?)\s*$")
+_NONE_WITH_REASON = re.compile(r"none\s*[\u2014\u2013-]+\s*\S", re.IGNORECASE)
+_LINK_TARGET = re.compile(r"\]\(([^)\s]+)\)")
+
+
+def _adr_field(name: str) -> re.Pattern[str]:
+    # "Change: x", "- Change: x" or "- **Change:** x", to fit an existing ADR format.
+    return re.compile(rf"^\s*(?:[-*]\s+)?(?:\*\*)?{name}:(?:\*\*)?\s*(\S.*?)\s*$")
+
+
+_ADR_FIELDS = {name: _adr_field(name) for name in ("Change", "Brief")}
+
+
+def _head_file(path: str, cwd: Path) -> str | None:
+    """A file's text at HEAD, or None when HEAD has no such file."""
+    result = subprocess.run(["git", "cat-file", "blob", f"HEAD:{path}"], cwd=cwd, capture_output=True, check=False)
+    return result.stdout.decode("utf-8", errors="replace") if result.returncode == 0 else None
+
+
+def _header(text: str) -> dict[str, str]:
+    """Fields of a brief's header line: "change: <id> · tier: T2 · status: closed · …"."""
+    for line in text.split("\n")[:_HEADER_LINES]:
+        if not line.startswith("change:"):
+            continue
+        return {key.strip(): value.strip() for key, _, value in (p.partition(":") for p in line.split("\u00b7"))}
+    return {}
+
+
+def _field(text: str, name: str) -> str:
+    """The value of an ADR's naming field within its first lines, or ""."""
+    for line in text.split("\n")[:_ADR_NAMING_LINES]:
+        if match := _ADR_FIELDS[name].match(line):
+            return match.group(1)
+    return ""
+
+
+def find_briefs(change: str, config: Config, cwd: Path) -> list[str]:
+    """Git-tracked files under ``docs_dir`` whose header names ``change``; never by file name, as an
+    older change may share the slug."""
+    listed = _git_text(["ls-files", "-z", "--", f":(top){config.docs_dir}"], cwd).split("\0")
+    found = []
+    for path in listed:
+        if not path.endswith(".md"):
+            continue
+        try:
+            text = (cwd / path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue  # tracked but deleted from the working tree
+        if _header(text).get("change") == change:
+            found.append(path)
+    return found
+
+
+def docs_brief(change: str, config: Config, cwd: Path) -> list[str]:
+    if find_briefs(change, config, cwd):
+        return []
+    return [f'{config.docs_dir} no-brief: no git-tracked file there has the header "change: {change}"']
+
+
+def _changed(start: str, folder: str, kinds: str, cwd: Path) -> list[str]:
+    """Markdown files under ``folder`` the branch changed, by --diff-filter ``kinds``."""
+    listed = _git_text(["diff", "-z", "--name-only", "-M", f"--diff-filter={kinds}", start, "HEAD",
+                        "--", f":(top){folder}"], cwd).split("\0")
+    return [path for path in listed if path.endswith(".md")]
+
+
+def _adr_target(value: str, brief: str, cwd: Path) -> tuple[str, str | None]:
+    """(path, text at HEAD) of an Outcome's ADR reference: a path, `path` or [label](path), read
+    from the repository root or from the brief's folder."""
+    link = _LINK_TARGET.search(value)
+    path = link.group(1) if link else value.strip("`").split()[0].strip("`")
+    for candidate in (path.lstrip("/"), posixpath.normpath(posixpath.join(posixpath.dirname(brief), path))):
+        text = _head_file(candidate, cwd)
+        if text is not None:
+            return candidate, text
+    return path, None
+
+
+def _record_problems(brief: str, text: str, cwd: Path) -> list[str]:
+    """A closed brief's Outcome must say which ADR records the change, or why none does."""
+    change = _header(text).get("change", "")
+    lines = text.split("\n")
+    start = next((n for n, line in enumerate(lines) if _OUTCOME.match(line)), len(lines))
+    end = next((n for n in range(start + 1, len(lines)) if _NEXT_SECTION.match(lines[n])), len(lines))
+    entries = [(n + 1, m.group(1)) for n in range(start + 1, end) if (m := _OUTCOME_ADR.match(lines[n]))]
+    if not entries:
+        return [f'{brief} adr-record: closed brief has no "ADR: <path>" or "ADR: none \u2014 <reason>" line under Outcome']
+
+    problems = []
+    for number, value in entries:
+        if value.lower().startswith("none"):
+            if not _NONE_WITH_REASON.match(value):
+                problems.append(f'{brief}:{number} adr-record: "ADR: none" needs a reason: "ADR: none \u2014 <reason>"')
+            continue
+        if not value:
+            problems.append(f"{brief}:{number} adr-record: ADR line names no file")
+            continue
+        path, adr = _adr_target(value, brief, cwd)
+        if adr is None:
+            problems.append(f"{brief}:{number} adr-record: {path} does not exist at HEAD")
+            continue
+        named = _field(adr, "Change")
+        if change not in re.split(r"[\s,]+", named):
+            problems.append(f"{brief}:{number} adr-record: {path} names change {named or '(none)'}, not {change}")
+    return problems
+
+
+def _shape_problems(adr: str, text: str, cap: int) -> list[str]:
+    problems = [
+        f'{adr}:1 adr-shape: no "{name}:" line in the first {_ADR_NAMING_LINES} lines'
+        for name in _ADR_FIELDS if not _field(text, name)
+    ]
+    count = len(text.splitlines())
+    if cap and count > cap:
+        problems.append(f"{adr}:{cap + 1} adr-shape: {count} lines, over docs.adr_max_lines = {cap}")
+    return problems
+
+
+def docs_records(base: str, config: Config, cwd: Path) -> list[str]:
+    """With ``adr_dir`` set: closed briefs the branch changes record their ADR, and ADRs it adds
+    name their change and brief and fit ``adr_max_lines``. Without it the Decisions table is the
+    record, so nothing is required."""
+    if not config.adr_dir:
+        return []
+
+    start = _git(["merge-base", base, "HEAD"], cwd).strip()
+    problems: list[str] = []
+    for brief in _changed(start, config.docs_dir, "d", cwd):
+        text = _head_file(brief, cwd) or ""
+        if _header(text).get("status") == "closed":
+            problems += _record_problems(brief, text, cwd)
+    for adr in _changed(start, config.adr_dir, "A", cwd):
+        problems += _shape_problems(adr, _head_file(adr, cwd) or "", config.adr_max_lines)
+    return problems
 
 
 def docs_content(base: str, config: Config, cwd: Path) -> list[str]:

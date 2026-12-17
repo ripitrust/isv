@@ -29,7 +29,7 @@ from isv import config as config_mod
 from isv import events as events_mod
 from isv import report as report_mod
 
-TEMPLATES = ("brief", "decision-card", "pr-body", "slice-issue", "config")
+TEMPLATES = ("brief", "decision-card", "pr-body", "slice-issue", "adr", "config")
 _TEMPLATE_FILES = {name: f"{name}.toml" if name == "config" else f"{name}.md" for name in TEMPLATES}
 _GITIGNORE_LINE = ".isv/log/"
 _EXIT_FAILED = 1
@@ -117,10 +117,13 @@ def cmd_report(args: argparse.Namespace) -> int:
 def cmd_trace(args: argparse.Namespace) -> int:
     cfg = config_mod.load()
     events = [e for e in events_mod.read_all(cfg.log_dir) if e.change == args.change]
-    briefs = sorted((cfg.root / cfg.docs_dir).glob(f"*{args.change.split('-', 1)[-1]}*.md"))
+    try:
+        briefs = checks.find_briefs(args.change, cfg, config_mod.checkout_root())
+    except checks.CheckError:
+        briefs = []  # outside git: no tracked brief
     print(f"change {args.change}")
     for brief in briefs:
-        print(f"  brief: {brief.relative_to(cfg.root)}")
+        print(f"  brief: {brief}")
     if not events:
         print("  (no events)")
         return 0
@@ -153,7 +156,10 @@ def cmd_check(args: argparse.Namespace) -> int:
             print(f"new {item.kind}: {item.identifier} ({item.path})")
         problems = checks.surface(_body(args), found)
     elif args.what == "docs":
-        problems = checks.docs_content(args.base, cfg, config_mod.checkout_root(cwd))
+        root = config_mod.checkout_root(cwd)
+        problems = checks.docs_content(args.base, cfg, root) + checks.docs_records(args.base, cfg, root)
+        if args.change:
+            problems += checks.docs_brief(args.change, cfg, root)
     else:
         touched = checks.risk(args.base, cfg, cwd)
         print("risk path: " + ("yes" if touched else "no"))
@@ -264,6 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
     chk.add_argument("what", choices=("pr-body", "surface", "risk", "docs"))
     chk.add_argument("--body-file", default="-", help="PR body file, or - for stdin")
     chk.add_argument("--base", default="origin/main", help="base ref for diff-based checks")
+    chk.add_argument("--change", help="docs: also require a tracked brief naming this change")
     chk.set_defaults(func=cmd_check)
 
     tpl = sub.add_parser("template", help="print a template")
